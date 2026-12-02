@@ -1,0 +1,53 @@
+{
+  "skills": {
+    "durable-objects": {
+      "commit": "42a677cd3f0f328da03c1ccd5e00254120028543",
+      "computedHash": "659669f02a6e1b37020b799be0f71e3fecc7b5111f3f406d9f844a0a21994113",
+      "installMode": "copy",
+      "skillPath": "skills/durable-objects/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github"
+    },
+    "pinocchio-development": {
+      "commit": "06b36b8b420e705ffd57b29e463f01093959d8d4",
+      "computedHash": "13fe11af3e8cd097ae948ea5fe6494a61663c1b10e77be00e06b738078856230",
+      "installMode": "copy",
+      "skillPath": "skills/pinocchio-development/SKILL.md",
+      "source": "sendaifun/skills",
+      "sourceType": "github"
+    },
+    "shadcn-svelte": {
+      "commit": "7da90a37d6d55912dac175b6eac988e6830f0136",
+      "computedHash": "22a09d8fa8f7278d23467b167aed562b24810e1fee34da9cb2955375f8613cbf",
+      "installMode": "copy",
+      "skillPath": "skills/shadcn-svelte/SKILL.md",
+      "source": "huntabyte/shadcn-svelte",
+      "sourceType": "github"
+    },
+    "solana-dev": {
+      "commit": "c9da2624cc6baca5c8c2123ea50d92ef19f1c917",
+      "computedHash": "0f3eb0a58a81d12e9848dd805f1eaffa2783d14db9430aee571598e4b693fff9",
+      "installMode": "copy",
+      "skillPath": "skills/solana-dev/SKILL.md",
+      "source": "solana-foundation/solana-dev-skill",
+      "sourceType": "github"
+    },
+    "svelte-code-writer": {
+      "commit": "5c3ad9bac30f332e3e539d0a36a2c7822c44def2",
+      "computedHash": "8eccb2e23091d482aeaca1c95db6c5aa34d055ac2d0c9797efbbecbe5a8e4fd0",
+      "installMode": "copy",
+      "skillPath": "tools/skills/svelte-code-writer/SKILL.md",
+      "source": "sveltejs/ai-tools",
+      "sourceType": "github"
+    },
+    "svelte-core-bestpractices": {
+      "commit": "5c3ad9bac30f332e3e539d0a36a2c7822c44def2",
+      "computedHash": "32070b91f54f92dba3f6e1739d82bf944c14e7a4a75cfe609a59bf1117c34338",
+      "installMode": "copy",
+      "skillPath": "tools/skills/svelte-core-bestpractices/SKILL.md",
+      "source": "sveltejs/ai-tools",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
