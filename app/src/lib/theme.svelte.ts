@@ -42,8 +42,7 @@ export function initTheme(): void {
   }
   const dark =
     saved === "dark" ||
-    (saved !== "light" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches);
+    (saved !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   current = dark ? "dark" : "light";
   apply(current);
 }

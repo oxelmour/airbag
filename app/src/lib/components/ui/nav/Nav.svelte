@@ -1,9 +1,4 @@
-<script lang="ts">
-  import { page } from "$app/state";
-  import { PixelIcon } from "$lib/components/ui/pixel-icon";
-  import { ThemeToggle } from "$lib/components/ui/theme-toggle";
-  import { cn } from "$lib/utils";
-
+<script context="module" lang="ts">
   export type NavLink = {
     href: string;
     label: string;
@@ -17,6 +12,13 @@
     { href: "/app/demo", label: "Demo", hue: "#f472b6" },
     { href: "/app/wallet", label: "Wallet", hue: "#a78bfa" },
   ];
+</script>
+
+<script lang="ts">
+  import { page } from "$app/state";
+  import { PixelIcon } from "$lib/components/ui/pixel-icon";
+  import { ThemeToggle } from "$lib/components/ui/theme-toggle";
+  import { cn } from "$lib/utils";
 
   function isActive(href: string): boolean {
     return page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
