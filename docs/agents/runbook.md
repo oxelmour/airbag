@@ -46,6 +46,11 @@ Tickets from T25 (#26) onward that touch devnet (deploy, faucet, keeper on devne
 - TypeScript lanes: `pnpm install`, `pnpm typecheck`, `pnpm test`, `pnpm format:check`.
 - App lane, in addition: `svelte-check`.
 
+## Workflow skills
+
+- **Test first:** for every program, sdk and keeper ticket, follow `.kiro/skills/tdd/SKILL.md`. Write the failing test through the ticket's seam (a LiteSVM transaction for the program, the public sdk function, the keeper's tick function), then make it pass. App tickets are checked by hand and `svelte-check`, so tdd is optional there.
+- **Review before merge:** follow `.kiro/skills/code-review/SKILL.md` on your branch before squash-merging. Use `origin/main` as the fixed point and the ticket as the spec; do not ask anyone for them. If your tool has no sub-agents, run the Standards and Spec reviews one after the other. Fix every finding that breaks an acceptance criterion or a documented rule before merging; note the rest in the PR.
+
 ## Toolchain
 
 - Program builds need Linux with Rust and the Agave Solana toolchain pinned in the repo (the human's machine runs Rust 1.99.1, Solana CLI 4.1.2, cargo-build-sbf 4.1.0). Install the pinned Agave release from anza.xyz if it is missing.
