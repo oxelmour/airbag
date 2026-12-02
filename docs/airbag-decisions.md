@@ -165,6 +165,15 @@ API posisi perp DEX (tanpa auth):
 - Nav desktop tanpa "Docs" (ada di footer).
 - Catatan Baseten: `docs/design/baseten-reference.md`.
 
+### Layar aplikasi (Figma page "App — Airbag", mobile 390 px, Light dan Dark)
+
+- **Protect:** impor wallet atau input manual, daftar posisi dengan harga likuidasi dan sumber oracle-nya, chart dengan garis limit yang bisa di-drag (default 0,5% di dalam harga likuidasi), jendela 15M sampai 7D, slider payout, quote, tombol beli. Aset di luar SOL, BTC, ETH tampil sebagai "Coverage soon".
+- **My Airbags:** status keeper, cover yang siap diklaim di atas, cover aktif dan pending dengan meter jarak ke limit, riwayat.
+- **Vault:** statistik, deposit dan withdraw, rincian dana yang terkunci, catatan cara LP untung dan rugi, eksposur per aset dan sisi, aktivitas.
+- **Simulate (DEMO-SOL):** langkah Buy, Active, Wick, Paid, chart dengan titik sentuh, tombol "Simulate wick" dan "Reset demo".
+- **Burner wallet:** alamat, saldo SOL dan aUSDC, tombol faucet, peringatan kunci hanya ada di browser, tombol export key, opsi Phantom.
+- Tab bar bawah: Protect, Airbags, Vault, Demo. Angka contoh pada layar adalah ilustrasi.
+
 ## Belum dibahas
 
 1. Desain layar aplikasi (Protect, My Airbags, Vault, Simulate). Landing page sudah selesai.
