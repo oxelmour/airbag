@@ -5,3 +5,5 @@ packages:
 # programs/airbag is a member of the monorepo but not a pnpm package (Rust).
 allowBuilds:
   esbuild: true
+minimumReleaseAgeExclude:
+  - tailwind-merge@3.7.3
