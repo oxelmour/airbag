@@ -3,3 +3,5 @@ packages:
   - keeper
   - packages/sdk
 # programs/airbag is a member of the monorepo but not a pnpm package (Rust).
+allowBuilds:
+  esbuild: true
