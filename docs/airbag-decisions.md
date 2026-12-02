@@ -155,6 +155,16 @@ API posisi perp DEX (tanpa auth):
 - Bullet: `GET https://tradingapi.bullet.xyz/fapi/v2/positionRisk?address=`.
 - Raydium/Orderly: `POST https://api.orderly.org/v1/public/query` body `{"type":"accountState","address":"<wallet>","broker_id":"raydium"}`.
 
+## Desain (landing page, dikonfirmasi 3 Des 2026)
+
+- Figma: file "Airbag — Design References", page "Landing — Airbag". Empat frame: Desktop Light/Dark (1440) dan Mobile Light/Dark (390). Fondasi di page "Foundation — Baseten" (variabel `Baseten / *`, text style `Baseten/*`).
+- Arah visual: gaya Baseten (kotak tanpa radius, garis 1 px, tag `::` mono, tabel header mono, footer hitam dengan wordmark besar), aksen gold `#FFBE4D`, font Geist (pengganti Beausite) dan Geist Mono untuk angka.
+- Ilustrasi: Hairline. `design/hairline/cushion.js` (figure custom "Cushion", kandidat hero) plus figure bawaan vault dan padlock.
+- Angka di landing (harga, premi, statistik vault) adalah contoh dan diberi label "Example numbers, not live".
+- Variabel `illustration/*` di `Baseten / Semantic` dipertahankan supaya garis Hairline terlihat di mode Dark.
+- Nav desktop tanpa "Docs" (ada di footer).
+- Catatan Baseten: `docs/design/baseten-reference.md`.
+
 ## Belum dibahas
 
 1. Desain UI (user membawa referensi dan preferensi sendiri).
