@@ -30,3 +30,7 @@ Default vocabulary: needs-triage, needs-info, ready-for-agent, ready-for-human, 
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### Parallel agents
+
+Several agents work the tickets at once, one lane each. See `docs/agents/runbook.md` before picking a ticket.
