@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Rust / Solana
+target/
+test-ledger/
+.anchor/
+
+# Keys and secrets (never commit)
+*-keypair.json
+*.keypair.json
+devnet-wallet.json
+keys/
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Build output
+.svelte-kit/
+build/
+dist/
+.vercel/
+.wrangler/
+
+# Local scratch
+.scratch/
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
