@@ -27,6 +27,7 @@ dist/
 # Local scratch
 .scratch/
 .playwright-mcp/
+.codegraph/
 *.log
 
 # OS / editor
