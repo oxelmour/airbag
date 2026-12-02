@@ -173,6 +173,7 @@ API posisi perp DEX (tanpa auth):
 - **Simulate (DEMO-SOL):** langkah Buy, Active, Wick, Paid, chart dengan titik sentuh, tombol "Simulate wick" dan "Reset demo".
 - **Burner wallet:** alamat, saldo SOL dan aUSDC, tombol faucet, peringatan kunci hanya ada di browser, tombol export key, opsi Phantom.
 - Tab bar bawah: Protect, Airbags, Vault, Demo. Angka contoh pada layar adalah ilustrasi.
+- Versi desktop (1440 px) dari kelima layar ada di baris bawah page yang sama ("App Desktop · ...", Light dan Dark). Navigasi atas memakai empat tab, kolom kiri 880 px dan kolom kanan 464 px.
 
 ## Belum dibahas
 
