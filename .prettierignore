@@ -1,0 +1,10 @@
+# Files outside the pnpm workspace code are not formatted by this repo's Prettier setup.
+node_modules
+dist
+pnpm-lock.yaml
+AGENTS.md
+skills-lock.json
+docs
+.kiro
+design
+.env.example
