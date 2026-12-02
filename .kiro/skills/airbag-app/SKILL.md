@@ -25,3 +25,12 @@ Load these before writing code:
 - Numbers (prices, premiums, payouts) use the tabular mono font and the SDK formatters.
 - Poll on-chain state at ≥ 15 s and pause when the tab is hidden.
 - Premium previews call the TS premium function from `packages/sdk`; the program is the final authority.
+
+## Illustrations (Hairline)
+
+- Built-in figures come from `@lucasmarkes/hairline` (v0.5.x, MIT). Each figure function is a Svelte action: `use:vault={{ intensity, play }}`. Call figures only in the browser; on the server they render as an empty 5:4 box.
+- Theme figures through the six `--hairline-*` CSS variables; set `--hairline-plate` to the exact background colour behind the figure.
+- Mobile has no hover: give figures `play: true` or use them where touch-free motion is fine.
+- Figures decorate; the numbers that matter (distance to barrier, premium, countdown) stay in plain UI text beside them.
+- Keep figures to a few places; final placement comes from the UI design decisions.
+- Custom figures come from the `hairline-create` / `hairline-adopt` skills as one self-contained HTML file. The npm package exports only the built-in figures (no kernel entry), so a custom figure is embedded from its generated file rather than imported from the package.
