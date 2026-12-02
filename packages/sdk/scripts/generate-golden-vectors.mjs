@@ -60,11 +60,9 @@ function erf(x) {
   const t = 1 / (1 + 0.3275911 * ax);
   const y =
     1 -
-    (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) *
-      t +
-      0.254829592) *
+    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
       t *
-      Math.exp(-ax * ax));
+      Math.exp(-ax * ax);
   return sign * y;
 }
 
@@ -78,9 +76,7 @@ function premiumFor(input) {
   const sigma = vol_bps / 10_000;
   const d = Math.abs(Math.log(spot / limit)) / (sigma * Math.sqrt(years));
   const probability = Math.min(1, Math.max(0, 2 * (1 - normCdf(d))));
-  const raw = Math.ceil(
-    (probability * payout * (10_000 + margin_bps)) / 10_000,
-  );
+  const raw = Math.ceil((probability * payout * (10_000 + margin_bps)) / 10_000);
   const premium = Math.max(raw, MIN_PREMIUM);
   return { probability, premium };
 }
@@ -126,8 +122,8 @@ function buildVectors() {
             5,
             100,
             10_000,
-            2500,
-          ),
+            2500
+          )
         );
       }
     }
@@ -145,8 +141,8 @@ function buildVectors() {
           distancePct,
           10,
           10_000,
-          2500,
-        ),
+          2500
+        )
       );
     }
   }
@@ -163,8 +159,8 @@ function buildVectors() {
           5,
           100,
           volBps,
-          2500,
-        ),
+          2500
+        )
       );
     }
   }
@@ -180,8 +176,8 @@ function buildVectors() {
         5,
         payoutAusdc,
         10_000,
-        2500,
-      ),
+        2500
+      )
     );
   }
 
@@ -198,8 +194,8 @@ function buildVectors() {
           30,
           1,
           4000,
-          2500,
-        ),
+          2500
+        )
       );
     }
   }
@@ -216,8 +212,8 @@ function buildVectors() {
           1,
           1000,
           20_000,
-          2500,
-        ),
+          2500
+        )
       );
     }
   }
@@ -233,8 +229,8 @@ function buildVectors() {
         5,
         100,
         10_000,
-        marginBps,
-      ),
+        marginBps
+      )
     );
   }
 
@@ -266,11 +262,6 @@ const doc = {
   vectors,
 };
 
-const outPath = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "src",
-  "golden-vectors.json",
-);
+const outPath = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "golden-vectors.json");
 writeFileSync(outPath, `${JSON.stringify(doc, null, 2)}\n`);
 console.log(`wrote ${vectors.length} vectors to ${outPath}`);

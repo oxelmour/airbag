@@ -1,13 +1,10 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import doc from "./golden-vectors.json";
 
 // Structural checks for the premium golden vectors (issue #17).
 // The values themselves are produced by scripts/generate-golden-vectors.mjs;
 // the Rust and TypeScript premium functions are checked against this file
 // in their own tickets. This test only guards the file's shape.
-const doc = JSON.parse(
-  readFileSync(new URL("./golden-vectors.json", import.meta.url), "utf-8"),
-);
 
 describe("golden vectors", () => {
   it("has at least 60 entries", () => {
@@ -31,7 +28,7 @@ describe("golden vectors", () => {
         "margin_bps",
         "premium",
         "probability",
-      ]) {
+      ] as const) {
         expect(v[field]).toBeDefined();
       }
       expect(["long", "short"]).toContain(v.side);
