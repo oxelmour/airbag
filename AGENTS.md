@@ -13,6 +13,8 @@ Each package has a skill; load it before working there.
 | `keeper/` | Cloudflare Worker + Durable Object (observe, trigger, expire, indexer) | `airbag-keeper` |
 | `packages/sdk/` | Codama client, PDA helpers, premium math, DEX adapters | `airbag-sdk` |
 
+Program build: `cd programs/airbag && cargo build-sbf`.
+
 ## Secrets
 
 Keypairs, RPC URLs, and API keys come from env vars (`.env`, `.dev.vars`, Vercel env, Worker secrets) and stay out of git. The Solana RPC endpoint is the team's own devnet RPC, provided through env only.

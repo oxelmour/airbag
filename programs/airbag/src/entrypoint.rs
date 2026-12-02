@@ -1,0 +1,23 @@
+use pinocchio::{account::AccountView, entrypoint, error::ProgramError, Address, ProgramResult};
+
+use crate::events::{emit_placeholder, receive_event};
+
+entrypoint!(process_instruction);
+
+pub fn process_instruction(
+    program_id: &Address,
+    accounts: &[AccountView],
+    data: &[u8],
+) -> ProgramResult {
+    if program_id != &crate::ID {
+        return Err(ProgramError::IncorrectProgramId);
+    }
+    let (discriminator, payload) = data
+        .split_first()
+        .ok_or(ProgramError::InvalidInstructionData)?;
+    match discriminator {
+        0 if payload.is_empty() => emit_placeholder(accounts),
+        228 => receive_event(accounts, data),
+        _ => Err(ProgramError::InvalidInstructionData),
+    }
+}
