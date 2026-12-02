@@ -1,0 +1,107 @@
+@import "@fontsource/geist-sans/400.css";
+@import "@fontsource/geist-sans/500.css";
+@import "@fontsource/geist-sans/700.css";
+@import "@fontsource/geist-mono/400.css";
+@import "@fontsource/geist-mono/500.css";
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Airbag design tokens. Colours come from the Figma file
+ * "Airbag — Design References", page "Foundation — Baseten"
+ * (Baseten / Primitives and Semantic variables, light and dark).
+ * Gold accent #FFBE4D. Radius 0 everywhere. Spacing on a 4px base
+ * (Tailwind's default spacing scale is already 4px-based).
+ */
+:root {
+  --color-bg: #ffffff;
+  --color-surface: #f4f4f0;
+  --color-surface-2: #ececea;
+  --color-text: #111110;
+  --color-muted: #6b6b66;
+  --color-faint: #a2ae9d;
+  --color-border: #e2e2dc;
+  --color-primary: #000000;
+  --color-on-primary: #ffffff;
+  --color-gold: #ffbe4d;
+  --color-on-gold: #111110;
+  --color-success: #19e76e;
+  --color-on-success: #111110;
+  --color-danger: #d92d20;
+  --color-on-danger: #ffffff;
+  --color-nav: #ffffff;
+}
+
+.dark {
+  --color-bg: #0b0b0a;
+  --color-surface: #171716;
+  --color-surface-2: #232322;
+  --color-text: #f5f5f2;
+  --color-muted: #a2ae9d;
+  --color-faint: #6b6b66;
+  --color-border: #2a2a28;
+  --color-primary: #ffffff;
+  --color-on-primary: #111110;
+  --color-gold: #ffbe4d;
+  --color-on-gold: #111110;
+  --color-success: #19e76e;
+  --color-on-success: #111110;
+  --color-danger: #f87171;
+  --color-on-danger: #111110;
+  --color-nav: #0b0b0a;
+}
+
+@theme inline {
+  --color-background: var(--color-bg);
+  --color-surface: var(--color-surface);
+  --color-surface-2: var(--color-surface-2);
+  --color-foreground: var(--color-text);
+  --color-muted: var(--color-muted);
+  --color-faint: var(--color-faint);
+  --color-border: var(--color-border);
+  --color-primary: var(--color-primary);
+  --color-on-primary: var(--color-on-primary);
+  --color-gold: var(--color-gold);
+  --color-on-gold: var(--color-on-gold);
+  --color-success: var(--color-success);
+  --color-on-success: var(--color-on-success);
+  --color-danger: var(--color-danger);
+  --color-on-danger: var(--color-on-danger);
+  --color-nav: var(--color-nav);
+
+  --font-sans: "Geist Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", monospace;
+
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+
+  /* All figures (prices, premiums, payouts) use tabular numbers. */
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* Eyebrow tag text: Geist Mono 12px uppercase, prefixed "::" in markup. */
+  .text-eyebrow {
+    @apply font-mono text-xs uppercase tracking-wide text-muted;
+  }
+
+  /* Big two-line headline with a 1px grey rule under each line. */
+  .headline-rule {
+    @apply border-b border-border pb-4;
+  }
+}
