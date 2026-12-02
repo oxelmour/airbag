@@ -167,13 +167,11 @@ API posisi perp DEX (tanpa auth):
 
 ## Belum dibahas
 
-1. Desain UI (user membawa referensi dan preferensi sendiri).
+1. Desain layar aplikasi (Protect, My Airbags, Vault, Simulate). Landing page sudah selesai.
 2. Cerita submission dan naskah video demo (sekitar Day 5).
 
 ## Langkah berikutnya
 
-1. Diskusi desain UI.
-2. User konfirmasi ringkasan ini.
-3. Setup repo `oxelmour/airbag` dengan `gh`: label triage, `docs/agents/`.
-4. `to-spec`, lalu `to-tickets`.
-5. Day 0: cek feed, uji TradeCanvas, cek `optfix` build untuk SBF, setup template `pinocchio-counter`, kunci versi toolchain, kumpulkan SOL.
+1. Desain layar aplikasi di Figma (Protect, My Airbags, Vault, Simulate).
+2. Jalankan `/to-spec`, lalu `/to-tickets`. Repo, label, dan `docs/agents/` sudah siap.
+3. Day 0: cek feed, uji TradeCanvas, cek `optfix` build untuk SBF, setup template `pinocchio-counter`, kunci versi toolchain, kumpulkan SOL.
