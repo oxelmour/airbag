@@ -1,6 +1,9 @@
 #[allow(dead_code)]
 mod common;
 
+#[path = "buy_cover/expire.rs"]
+mod expiry;
+
 use common::{
     create_ausdc_mint, create_funded_payer, create_test_svm, create_token_account, event_authority,
     load_fixture_account, mint_to, read_token_balance, send_transaction, set_clock_timestamp,

@@ -74,6 +74,10 @@ pub enum AirbagError {
     NoTouch = 32,
     #[error("Cover is not active")]
     NotActive = 33,
+    #[error("Cover has not expired yet")]
+    NotExpired = 34,
+    #[error("A recorded touch exists; trigger the cover instead")]
+    TouchExists = 35,
 }
 
 impl From<AirbagError> for ProgramError {

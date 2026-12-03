@@ -163,7 +163,7 @@ pub fn trigger(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     )
 }
 
-fn find_touch(data: &[u8], cover: &Cover) -> Result<PriceTapeEntry, ProgramError> {
+pub(super) fn find_touch(data: &[u8], cover: &Cover) -> Result<PriceTapeEntry, ProgramError> {
     let tape = PriceTape::read_from(data)?;
     if tape.asset_id != cover.asset_id {
         return Err(ProgramError::InvalidAccountData);
@@ -204,13 +204,13 @@ fn find_touch(data: &[u8], cover: &Cover) -> Result<PriceTapeEntry, ProgramError
 }
 
 #[cfg(target_os = "solana")]
-fn tape_address_and_bump(asset_id: u8) -> ([u8; 32], u8) {
+pub(super) fn tape_address_and_bump(asset_id: u8) -> ([u8; 32], u8) {
     let (address, bump) =
         Address::find_program_address(&[PRICE_TAPE_SEED, &[asset_id]], &crate::ID);
     (*address.as_array(), bump)
 }
 
 #[cfg(not(target_os = "solana"))]
-fn tape_address_and_bump(asset_id: u8) -> ([u8; 32], u8) {
+pub(super) fn tape_address_and_bump(asset_id: u8) -> ([u8; 32], u8) {
     ed25519::derive_program_address(&[PRICE_TAPE_SEED, &[asset_id]], crate::ID.as_array())
 }

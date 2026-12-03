@@ -7,6 +7,7 @@
  */
 
 export * from "./coverBoughtEvent.js";
+export * from "./coverExpiredEvent.js";
 export * from "./coverTriggeredEvent.js";
 export * from "./depositEvent.js";
 export * from "./placeholderEvent.js";

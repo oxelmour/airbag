@@ -10,6 +10,7 @@ export * from "./addAsset.js";
 export * from "./buyCover.js";
 export * from "./deposit.js";
 export * from "./emitEvent.js";
+export * from "./expire.js";
 export * from "./growTape.js";
 export * from "./initializeConfig.js";
 export * from "./initializeVault.js";
