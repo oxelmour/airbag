@@ -1,10 +1,12 @@
 {
   "dependencies": {
     "@airbag/sdk": "workspace:*",
-    "@solana/kit": "8.5.0",
     "@fontsource/geist-mono": "^5.3.0",
     "@fontsource/geist-sans": "^5.3.0",
+    "@lucasmarkes/hairline": "file:vendor/lucasmarkes-hairline-0.5.1.tgz",
     "@lucide/svelte": "^1.85.0",
+    "@solana/kit": "8.5.0",
+    "@vercel/analytics": "file:vendor/vercel-analytics-2.0.1.tgz",
     "bits-ui": "^2.22.0",
     "clsx": "^2.1.1",
     "layerchart": "^2.15.0",

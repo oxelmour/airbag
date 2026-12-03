@@ -31,6 +31,11 @@
   --color-danger: #d92d20;
   --color-on-danger: #ffffff;
   --color-nav: #ffffff;
+  --illustration-plate: var(--color-surface);
+  --illustration-hi: #232327;
+  --illustration-edge: #86867f;
+  --illustration-mid: #a4a49c;
+  --illustration-lo: #d1d1c9;
 }
 
 .dark {
@@ -50,6 +55,10 @@
   --color-danger: #f87171;
   --color-on-danger: #111110;
   --color-nav: #0b0b0a;
+  --illustration-hi: #e3e6df;
+  --illustration-edge: #a2ae9d;
+  --illustration-mid: #747a70;
+  --illustration-lo: #42463f;
 }
 
 @theme inline {
