@@ -39,11 +39,9 @@
       data={allocations}
       key="market"
       value="value"
+      c="color"
       innerRadius={64}
       padding={2}
-      props={{
-        pie: { fill: (d: MarketAllocation) => d.color },
-      }}
     >
       {#snippet tooltip()}
         <Chart.Tooltip hideLabel />

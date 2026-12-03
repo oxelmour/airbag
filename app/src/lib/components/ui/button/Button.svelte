@@ -3,7 +3,9 @@
   import type { Snippet } from "svelte";
   import type { HTMLAnchorAttributes, HTMLButtonAttributes } from "svelte/elements";
 
-  export type ButtonVariant = "primary" | "secondary" | "gold";
+  // "ghost" and "outline" are the shadcn-svelte variants used by the
+  // registry components (dialog close, select trigger, ...).
+  export type ButtonVariant = "primary" | "secondary" | "gold" | "ghost" | "outline";
 
   type Props = {
     variant?: ButtonVariant;
@@ -31,6 +33,8 @@
     primary: "bg-primary text-on-primary hover:bg-[#242424] dark:hover:bg-[#d4d4d4]",
     secondary: "bg-background text-foreground border border-border hover:bg-surface",
     gold: "bg-gold text-on-gold hover:brightness-95",
+    ghost: "bg-transparent text-foreground hover:bg-surface",
+    outline: "bg-background text-foreground border border-border hover:bg-surface",
   } as const;
 </script>
 
