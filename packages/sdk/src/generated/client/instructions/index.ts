@@ -6,10 +6,12 @@
  * @see https://github.com/codama-idl/codama
  */
 
+export * from "./addAsset.js";
 export * from "./emitEvent.js";
 export * from "./initializeConfig.js";
 export * from "./pause.js";
 export * from "./placeholder.js";
 export * from "./setKeeper.js";
 export * from "./setParams.js";
+export * from "./setVolatility.js";
 export * from "./unpause.js";

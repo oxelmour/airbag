@@ -14,6 +14,8 @@ pub enum AirbagError {
     UnauthorizedAdmin = 2,
     #[error("Parameter is outside its allowed bounds")]
     ParamOutOfBounds = 3,
+    #[error("Signer is not the Config keeper")]
+    UnauthorizedKeeper = 4,
 }
 
 impl From<AirbagError> for ProgramError {

@@ -2,9 +2,11 @@ use codama::CodamaInstructions;
 use pinocchio::Address;
 
 mod admin;
+mod asset;
 mod initialize_config;
 
 pub use admin::{pause, set_keeper, set_params, unpause};
+pub use asset::{add_asset, set_volatility};
 pub use initialize_config::initialize_config;
 
 /// Placeholder ABI only; not part of the final insurance interface.
@@ -48,6 +50,29 @@ pub enum AirbagInstruction {
     #[codama(account(name = "admin", signer))]
     #[codama(account(name = "config", writable))]
     SetKeeper { keeper: Address } = 5,
+
+    /// Create an asset configuration PDA.
+    #[codama(account(name = "admin", signer, writable))]
+    #[codama(account(name = "config"))]
+    #[codama(account(name = "asset", writable))]
+    #[codama(account(name = "system_program"))]
+    AddAsset {
+        asset_id: u8,
+        kind: u8,
+        vault: Address,
+        pyth_account: Address,
+        pyth_owner: Address,
+        pyth_feed_id: [u8; 32],
+        chainlink_account: Address,
+        chainlink_owner: Address,
+        tape: Address,
+    } = 6,
+
+    /// Update an asset's bounded volatility with the keeper authority.
+    #[codama(account(name = "keeper", signer))]
+    #[codama(account(name = "config"))]
+    #[codama(account(name = "asset", writable))]
+    SetVolatility { vol_bps: u16 } = 7,
 
     /// Internal self-CPI receiver, following the official template.
     #[codama(account(name = "event_authority", signer))]

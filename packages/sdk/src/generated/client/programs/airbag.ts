@@ -33,43 +33,59 @@ import {
   type SelfFetchFunctions,
   type SelfPlanAndSendFunctions,
 } from "@solana/kit/program-client-core";
-import { getConfigCodec, type Config, type ConfigArgs } from "../accounts/index.js";
 import {
+  getAssetCodec,
+  getConfigCodec,
+  type Asset,
+  type AssetArgs,
+  type Config,
+  type ConfigArgs,
+} from "../accounts/index.js";
+import {
+  getAddAssetInstruction,
   getEmitEventInstruction,
   getInitializeConfigInstruction,
   getPauseInstruction,
   getPlaceholderInstruction,
   getSetKeeperInstruction,
   getSetParamsInstruction,
+  getSetVolatilityInstruction,
   getUnpauseInstruction,
+  parseAddAssetInstruction,
   parseEmitEventInstruction,
   parseInitializeConfigInstruction,
   parsePauseInstruction,
   parsePlaceholderInstruction,
   parseSetKeeperInstruction,
   parseSetParamsInstruction,
+  parseSetVolatilityInstruction,
   parseUnpauseInstruction,
+  type AddAssetInput,
   type EmitEventInput,
   type InitializeConfigInput,
+  type ParsedAddAssetInstruction,
   type ParsedEmitEventInstruction,
   type ParsedInitializeConfigInstruction,
   type ParsedPauseInstruction,
   type ParsedPlaceholderInstruction,
   type ParsedSetKeeperInstruction,
   type ParsedSetParamsInstruction,
+  type ParsedSetVolatilityInstruction,
   type ParsedUnpauseInstruction,
   type PauseInput,
   type PlaceholderInput,
   type SetKeeperInput,
   type SetParamsInput,
+  type SetVolatilityInput,
   type UnpauseInput,
 } from "../instructions/index.js";
-import { findConfigPda } from "../pdas/index.js";
+import { findAssetPda, findConfigPda } from "../pdas/index.js";
 
 export const AIRBAG_PROGRAM_ADDRESS =
   "DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB" as Address<"DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB">;
 
 export enum AirbagAccount {
+  Asset,
   Config,
 }
 
@@ -77,6 +93,9 @@ export function identifyAirbagAccount(
   account: { data: ReadonlyUint8Array } | ReadonlyUint8Array
 ): AirbagAccount {
   const data = "data" in account ? account.data : account;
+  if (containsBytes(data, getU8Encoder().encode(2), 0)) {
+    return AirbagAccount.Asset;
+  }
   if (containsBytes(data, getU8Encoder().encode(1), 0)) {
     return AirbagAccount.Config;
   }
@@ -93,6 +112,8 @@ export enum AirbagInstruction {
   Pause,
   Unpause,
   SetKeeper,
+  AddAsset,
+  SetVolatility,
   EmitEvent,
 }
 
@@ -118,6 +139,12 @@ export function identifyAirbagInstruction(
   if (containsBytes(data, getU8Encoder().encode(5), 0)) {
     return AirbagInstruction.SetKeeper;
   }
+  if (containsBytes(data, getU8Encoder().encode(6), 0)) {
+    return AirbagInstruction.AddAsset;
+  }
+  if (containsBytes(data, getU8Encoder().encode(7), 0)) {
+    return AirbagInstruction.SetVolatility;
+  }
   if (containsBytes(data, getU8Encoder().encode(228), 0)) {
     return AirbagInstruction.EmitEvent;
   }
@@ -138,6 +165,10 @@ export type ParsedAirbagInstruction<
   | ({ instructionType: AirbagInstruction.Pause } & ParsedPauseInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.Unpause } & ParsedUnpauseInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.SetKeeper } & ParsedSetKeeperInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.AddAsset } & ParsedAddAssetInstruction<TProgram>)
+  | ({
+      instructionType: AirbagInstruction.SetVolatility;
+    } & ParsedSetVolatilityInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.EmitEvent } & ParsedEmitEventInstruction<TProgram>);
 
 export function parseAirbagInstruction<TProgram extends string>(
@@ -184,6 +215,20 @@ export function parseAirbagInstruction<TProgram extends string>(
         ...parseSetKeeperInstruction(instruction),
       };
     }
+    case AirbagInstruction.AddAsset: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.AddAsset,
+        ...parseAddAssetInstruction(instruction),
+      };
+    }
+    case AirbagInstruction.SetVolatility: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.SetVolatility,
+        ...parseSetVolatilityInstruction(instruction),
+      };
+    }
     case AirbagInstruction.EmitEvent: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -209,6 +254,7 @@ export type AirbagPlugin = {
 };
 
 export type AirbagPluginAccounts = {
+  asset: ReturnType<typeof getAssetCodec> & SelfFetchFunctions<AssetArgs, Asset>;
   config: ReturnType<typeof getConfigCodec> & SelfFetchFunctions<ConfigArgs, Config>;
 };
 
@@ -237,13 +283,21 @@ export type AirbagPluginInstructions = {
     input: SetKeeperInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getSetKeeperInstruction> & SelfPlanAndSendFunctions;
+  addAsset: (
+    input: AddAssetInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getAddAssetInstruction> & SelfPlanAndSendFunctions;
+  setVolatility: (
+    input: SetVolatilityInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getSetVolatilityInstruction> & SelfPlanAndSendFunctions;
   emitEvent: (
     input: EmitEventInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getEmitEventInstruction> & SelfPlanAndSendFunctions;
 };
 
-export type AirbagPluginPdas = { config: typeof findConfigPda };
+export type AirbagPluginPdas = { asset: typeof findAssetPda; config: typeof findConfigPda };
 
 export type AirbagPluginRequirements = ClientWithRpc<GetAccountInfoApi & GetMultipleAccountsApi> &
   ClientWithTransactionPlanning &
@@ -255,7 +309,10 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
   ): ExtendedClient<T, { airbag: AirbagPlugin }> => {
     return extendClient(client, {
       airbag: <AirbagPlugin>{
-        accounts: { config: addSelfFetchFunctions(client, getConfigCodec()) },
+        accounts: {
+          asset: addSelfFetchFunctions(client, getAssetCodec()),
+          config: addSelfFetchFunctions(client, getConfigCodec()),
+        },
         instructions: {
           placeholder: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
@@ -299,6 +356,20 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               })
             ),
+          addAsset: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getAddAssetInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          setVolatility: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getSetVolatilityInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
           emitEvent: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
@@ -308,6 +379,10 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
             ),
         },
         pdas: {
+          asset: (seeds, pdaConfig) =>
+            findAssetPda(seeds, {
+              programAddress: pdaConfig?.programAddress ?? config.programAddress,
+            }),
           config: (pdaConfig) =>
             findConfigPda({ programAddress: pdaConfig?.programAddress ?? config.programAddress }),
         },
