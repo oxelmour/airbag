@@ -17,9 +17,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "program-id.txt must contain a base58 program address"
     );
     let out = PathBuf::from(env::var("OUT_DIR")?);
+    // pinocchio 0.10 re-exports solana-address without the "decode" feature,
+    // so declare_id! and from_str_const are unavailable. Decode the base58
+    // address here on the host and emit the ID as a byte array instead.
+    let decoded = bs58::decode(program_id)
+        .into_vec()
+        .map_err(|e| format!("program-id.txt is not valid base58: {e}"))?;
+    assert_eq!(decoded.len(), 32, "program-id.txt must decode to 32 bytes");
+    let bytes = decoded
+        .iter()
+        .map(|b| b.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
     fs::write(
         out.join("program_id.rs"),
-        format!("pinocchio::address::declare_id!(\"{program_id}\");\n"),
+        format!("pub static ID: pinocchio::Address = pinocchio::Address::new_from_array([{bytes}]);\n"),
     )?;
 
     // Like the template, use Codama's Rust attributes as the IDL source.
