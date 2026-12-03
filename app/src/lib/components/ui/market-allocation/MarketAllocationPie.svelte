@@ -18,7 +18,7 @@
     note?: string;
   } = $props();
 
-  const chartConfig = {
+  const chartConfig = $derived({
     value: { label: "Payout" },
     ...Object.fromEntries(
       allocations.map((a) => [
@@ -26,7 +26,7 @@
         { label: a.market, color: a.color },
       ]),
     ),
-  } satisfies Chart.ChartConfig;
+  } satisfies Chart.ChartConfig);
 
   const total = $derived(allocations.reduce((sum, a) => sum + a.value, 0));
 </script>

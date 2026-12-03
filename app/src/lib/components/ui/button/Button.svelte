@@ -7,8 +7,13 @@
   // registry components (dialog close, select trigger, ...).
   export type ButtonVariant = "primary" | "secondary" | "gold" | "ghost" | "outline";
 
+  // "icon-sm" is the shadcn-svelte size used by dialog/sheet close buttons.
+  // Icon buttons render without the Airbag chevron.
+  export type ButtonSize = "default" | "icon-sm";
+
   type Props = {
     variant?: ButtonVariant;
+    size?: ButtonSize;
     href?: string;
     type?: "button" | "submit" | "reset";
     disabled?: boolean;
@@ -20,6 +25,7 @@
 
   let {
     variant = "primary",
+    size = "default",
     href,
     type = "button",
     disabled = false,
@@ -42,7 +48,9 @@
   <a
     {href}
     class={cn(
-      "inline-flex h-12 w-full items-center justify-between gap-3 px-3.5 py-2 text-base font-medium md:h-9 md:w-auto md:text-sm",
+      size === "icon-sm"
+        ? "inline-flex size-7 items-center justify-center"
+        : "inline-flex h-12 w-full items-center justify-between gap-3 px-3.5 py-2 text-base font-medium md:h-9 md:w-auto md:text-sm",
       styles[variant],
       disabled && "pointer-events-none opacity-50",
       className,
@@ -52,14 +60,16 @@
     {...rest}
   >
     <span class="truncate">{@render children()}</span>
-    <svg
-      class="size-2.5 shrink-0"
-      viewBox="0 0 5 10"
-      aria-hidden="true"
-      fill="currentColor"
-    >
-      <path d="M0 0 L5 5 L0 10 Z" />
-    </svg>
+    {#if size !== "icon-sm"}
+      <svg
+        class="size-2.5 shrink-0"
+        viewBox="0 0 5 10"
+        aria-hidden="true"
+        fill="currentColor"
+      >
+        <path d="M0 0 L5 5 L0 10 Z" />
+      </svg>
+    {/if}
   </a>
 {:else}
   <button
@@ -67,7 +77,9 @@
     {disabled}
     onclick={onclick}
     class={cn(
-      "inline-flex h-12 w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-2 text-base font-medium md:h-9 md:w-auto md:text-sm",
+      size === "icon-sm"
+        ? "inline-flex size-7 cursor-pointer items-center justify-center"
+        : "inline-flex h-12 w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-2 text-base font-medium md:h-9 md:w-auto md:text-sm",
       styles[variant],
       disabled && "cursor-not-allowed opacity-50",
       className,
@@ -75,13 +87,15 @@
     {...rest}
   >
     <span class="truncate">{@render children()}</span>
-    <svg
-      class="size-2.5 shrink-0"
-      viewBox="0 0 5 10"
-      aria-hidden="true"
-      fill="currentColor"
-    >
-      <path d="M0 0 L5 5 L0 10 Z" />
-    </svg>
+    {#if size !== "icon-sm"}
+      <svg
+        class="size-2.5 shrink-0"
+        viewBox="0 0 5 10"
+        aria-hidden="true"
+        fill="currentColor"
+      >
+        <path d="M0 0 L5 5 L0 10 Z" />
+      </svg>
+    {/if}
   </button>
 {/if}
