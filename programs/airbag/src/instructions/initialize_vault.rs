@@ -164,7 +164,7 @@ fn address_and_bump(seed: &[u8], vault_id: u8) -> ([u8; 32], u8) {
     ed25519::derive_program_address(&[seed, &[vault_id]], crate::ID.as_array())
 }
 
-pub(super) fn create_account(
+pub(crate) fn create_account(
     admin: &AccountView,
     account: &AccountView,
     system_program: &AccountView,
@@ -237,4 +237,68 @@ pub(super) fn create_account(
         &[admin, account, system_program],
         &[Signer::from(seeds)],
     )
+}
+
+/// Creates a PDA-owned account funded for `space` bytes but initially
+/// allocated only `initial_space` bytes, then assigns it to `owner`.
+///
+/// The runtime caps inner-instruction data growth at 10,240 bytes, so a
+/// single CreateAccount CPI cannot allocate a larger account (the 32 KB price
+/// tape). The caller grows the account further with `AccountView::resize`,
+/// at most 10,240 bytes per instruction, and the System Program's Allocate
+/// instruction can only run once per account, so it cannot be used for the
+/// repeated growth.
+pub(crate) fn create_account_with_initial_space(
+    admin: &AccountView,
+    account: &AccountView,
+    system_program: &AccountView,
+    owner: &Address,
+    space: usize,
+    initial_space: usize,
+    seeds: &[Seed],
+) -> ProgramResult {
+    let rent = Rent::get()?.try_minimum_balance(space)?;
+    let initial_space =
+        u64::try_from(initial_space).map_err(|_| ProgramError::InvalidAccountData)?;
+    if account.lamports() < rent {
+        let deficit = rent
+            .checked_sub(account.lamports())
+            .ok_or(ProgramError::ArithmeticOverflow)?;
+        let mut transfer_data = [0; 12];
+        transfer_data[..4].copy_from_slice(&2u32.to_le_bytes());
+        transfer_data[4..].copy_from_slice(&deficit.to_le_bytes());
+        let metas = [
+            InstructionAccount::writable_signer(admin.address()),
+            InstructionAccount::writable(account.address()),
+        ];
+        let transfer = InstructionView {
+            program_id: &SYSTEM_PROGRAM_ID,
+            accounts: &metas,
+            data: &transfer_data,
+        };
+        invoke(&transfer, &[admin, account, system_program])?;
+    }
+    let metas = [InstructionAccount::writable_signer(account.address())];
+    let mut allocate_data = [0; 12];
+    allocate_data[..4].copy_from_slice(&8u32.to_le_bytes());
+    allocate_data[4..].copy_from_slice(&initial_space.to_le_bytes());
+    let allocate = InstructionView {
+        program_id: &SYSTEM_PROGRAM_ID,
+        accounts: &metas,
+        data: &allocate_data,
+    };
+    invoke_signed(
+        &allocate,
+        &[account, system_program],
+        &[Signer::from(seeds)],
+    )?;
+    let mut assign_data = [0; 36];
+    assign_data[..4].copy_from_slice(&1u32.to_le_bytes());
+    assign_data[4..].copy_from_slice(owner.as_array());
+    let assign = InstructionView {
+        program_id: &SYSTEM_PROGRAM_ID,
+        accounts: &metas,
+        data: &assign_data,
+    };
+    invoke_signed(&assign, &[account, system_program], &[Signer::from(seeds)])
 }

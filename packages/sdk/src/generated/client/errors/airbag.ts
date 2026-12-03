@@ -29,18 +29,24 @@ export const AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED = 0xa; // 10
 export const AIRBAG_ERROR__TRUNCATED_ORACLE_DATA = 0xb; // 11
 export const AIRBAG_ERROR__INVALID_ORACLE_PRICE = 0xc; // 12
 export const AIRBAG_ERROR__ORACLE_PRICE_OVERFLOW = 0xd; // 13
+export const AIRBAG_ERROR__INVALID_ORACLE_ACCOUNT = 0xe; // 14
+export const AIRBAG_ERROR__NOTHING_NEW = 0xf; // 15
+export const AIRBAG_ERROR__TAPE_ALREADY_INITIALIZED = 0x10; // 16
 
 export type AirbagError =
   | typeof AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED
   | typeof AIRBAG_ERROR__INSUFFICIENT_UNLOCKED
   | typeof AIRBAG_ERROR__INVALID_EVENT_AUTHORITY
+  | typeof AIRBAG_ERROR__INVALID_ORACLE_ACCOUNT
   | typeof AIRBAG_ERROR__INVALID_ORACLE_DISCRIMINATOR
   | typeof AIRBAG_ERROR__INVALID_ORACLE_FEED_ID
   | typeof AIRBAG_ERROR__INVALID_ORACLE_OWNER
   | typeof AIRBAG_ERROR__INVALID_ORACLE_PRICE
+  | typeof AIRBAG_ERROR__NOTHING_NEW
   | typeof AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED
   | typeof AIRBAG_ERROR__ORACLE_PRICE_OVERFLOW
   | typeof AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS
+  | typeof AIRBAG_ERROR__TAPE_ALREADY_INITIALIZED
   | typeof AIRBAG_ERROR__TRUNCATED_ORACLE_DATA
   | typeof AIRBAG_ERROR__UNAUTHORIZED_ADMIN
   | typeof AIRBAG_ERROR__UNAUTHORIZED_KEEPER
@@ -52,13 +58,16 @@ if (process.env["NODE_ENV"] !== "production") {
     [AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED]: `Config account is already initialized`,
     [AIRBAG_ERROR__INSUFFICIENT_UNLOCKED]: `Withdrawal exceeds unlocked vault funds`,
     [AIRBAG_ERROR__INVALID_EVENT_AUTHORITY]: `Event authority PDA is invalid`,
+    [AIRBAG_ERROR__INVALID_ORACLE_ACCOUNT]: `Oracle account does not match the asset`,
     [AIRBAG_ERROR__INVALID_ORACLE_DISCRIMINATOR]: `Oracle account discriminator is invalid`,
     [AIRBAG_ERROR__INVALID_ORACLE_FEED_ID]: `Oracle feed ID does not match the asset`,
     [AIRBAG_ERROR__INVALID_ORACLE_OWNER]: `Oracle account owner does not match the asset`,
     [AIRBAG_ERROR__INVALID_ORACLE_PRICE]: `Oracle price is not positive in USD x 1e8`,
+    [AIRBAG_ERROR__NOTHING_NEW]: `No newer oracle prices were appended`,
     [AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED]: `Oracle update is not fully verified`,
     [AIRBAG_ERROR__ORACLE_PRICE_OVERFLOW]: `Oracle price overflows USD x 1e8`,
     [AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS]: `Parameter is outside its allowed bounds`,
+    [AIRBAG_ERROR__TAPE_ALREADY_INITIALIZED]: `Price tape account is already initialized`,
     [AIRBAG_ERROR__TRUNCATED_ORACLE_DATA]: `Oracle account data is truncated`,
     [AIRBAG_ERROR__UNAUTHORIZED_ADMIN]: `Signer is not the Config admin`,
     [AIRBAG_ERROR__UNAUTHORIZED_KEEPER]: `Signer is not the Config keeper`,
