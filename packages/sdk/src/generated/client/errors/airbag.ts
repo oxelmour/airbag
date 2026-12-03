@@ -39,8 +39,17 @@ export const AIRBAG_ERROR__COVER_ALREADY_INITIALIZED = 0x14; // 20
 export const AIRBAG_ERROR__PURCHASES_PAUSED = 0x15; // 21
 export const AIRBAG_ERROR__STALE_ORACLE = 0x16; // 22
 export const AIRBAG_ERROR__LIMIT_TOO_CLOSE = 0x17; // 23
+export const AIRBAG_ERROR__PAUSED = 0x18; // 24
+export const AIRBAG_ERROR__STALE_PRICE = 0x19; // 25
+export const AIRBAG_ERROR__LIMIT_WRONG_SIDE = 0x1a; // 26
+export const AIRBAG_ERROR__WINDOW_OUT_OF_RANGE = 0x1b; // 27
+export const AIRBAG_ERROR__PAYOUT_TOO_LARGE = 0x1c; // 28
+export const AIRBAG_ERROR__PAYOUT_ZERO = 0x1d; // 29
+export const AIRBAG_ERROR__VAULT_INSOLVENT = 0x1e; // 30
+export const AIRBAG_ERROR__ASSET_VAULT_MISMATCH = 0x1f; // 31
 
 export type AirbagError =
+  | typeof AIRBAG_ERROR__ASSET_VAULT_MISMATCH
   | typeof AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED
   | typeof AIRBAG_ERROR__COVER_ALREADY_INITIALIZED
   | typeof AIRBAG_ERROR__EXPOSURE_CAP_EXCEEDED
@@ -52,23 +61,31 @@ export type AirbagError =
   | typeof AIRBAG_ERROR__INVALID_ORACLE_OWNER
   | typeof AIRBAG_ERROR__INVALID_ORACLE_PRICE
   | typeof AIRBAG_ERROR__LIMIT_TOO_CLOSE
+  | typeof AIRBAG_ERROR__LIMIT_WRONG_SIDE
   | typeof AIRBAG_ERROR__NOTHING_NEW
   | typeof AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED
   | typeof AIRBAG_ERROR__ORACLE_PRICE_OVERFLOW
   | typeof AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS
+  | typeof AIRBAG_ERROR__PAUSED
+  | typeof AIRBAG_ERROR__PAYOUT_TOO_LARGE
+  | typeof AIRBAG_ERROR__PAYOUT_ZERO
   | typeof AIRBAG_ERROR__PURCHASES_PAUSED
   | typeof AIRBAG_ERROR__SLIPPAGE_EXCEEDED
   | typeof AIRBAG_ERROR__STALE_ORACLE
+  | typeof AIRBAG_ERROR__STALE_PRICE
   | typeof AIRBAG_ERROR__TAPE_ALREADY_INITIALIZED
   | typeof AIRBAG_ERROR__TRUNCATED_ORACLE_DATA
   | typeof AIRBAG_ERROR__UNAUTHORIZED_ADMIN
   | typeof AIRBAG_ERROR__UNAUTHORIZED_KEEPER
   | typeof AIRBAG_ERROR__VAULT_ALREADY_INITIALIZED
-  | typeof AIRBAG_ERROR__WINDOW_OUT_OF_BOUNDS;
+  | typeof AIRBAG_ERROR__VAULT_INSOLVENT
+  | typeof AIRBAG_ERROR__WINDOW_OUT_OF_BOUNDS
+  | typeof AIRBAG_ERROR__WINDOW_OUT_OF_RANGE;
 
 let airbagErrorMessages: Record<AirbagError, string> | undefined;
 if (process.env["NODE_ENV"] !== "production") {
   airbagErrorMessages = {
+    [AIRBAG_ERROR__ASSET_VAULT_MISMATCH]: `Asset and vault do not match`,
     [AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED]: `Config account is already initialized`,
     [AIRBAG_ERROR__COVER_ALREADY_INITIALIZED]: `Cover account is already initialized`,
     [AIRBAG_ERROR__EXPOSURE_CAP_EXCEEDED]: `Vault exposure cap would be exceeded`,
@@ -80,19 +97,26 @@ if (process.env["NODE_ENV"] !== "production") {
     [AIRBAG_ERROR__INVALID_ORACLE_OWNER]: `Oracle account owner does not match the asset`,
     [AIRBAG_ERROR__INVALID_ORACLE_PRICE]: `Oracle price is not positive in USD x 1e8`,
     [AIRBAG_ERROR__LIMIT_TOO_CLOSE]: `Limit must be at least the configured distance on the selected side`,
+    [AIRBAG_ERROR__LIMIT_WRONG_SIDE]: `Limit is on the wrong side of the spot price`,
     [AIRBAG_ERROR__NOTHING_NEW]: `No newer oracle prices were appended`,
     [AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED]: `Oracle update is not fully verified`,
     [AIRBAG_ERROR__ORACLE_PRICE_OVERFLOW]: `Oracle price overflows USD x 1e8`,
     [AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS]: `Parameter is outside its allowed bounds`,
+    [AIRBAG_ERROR__PAUSED]: `Cover purchases are paused`,
+    [AIRBAG_ERROR__PAYOUT_TOO_LARGE]: `Payout exceeds the configured maximum`,
+    [AIRBAG_ERROR__PAYOUT_ZERO]: `Payout must be greater than zero`,
     [AIRBAG_ERROR__PURCHASES_PAUSED]: `Cover purchases are paused`,
     [AIRBAG_ERROR__SLIPPAGE_EXCEEDED]: `Premium exceeds the buyer's maximum`,
     [AIRBAG_ERROR__STALE_ORACLE]: `Oracle price is stale, future-dated, or unavailable`,
+    [AIRBAG_ERROR__STALE_PRICE]: `Oracle price is stale, future-dated, or unavailable`,
     [AIRBAG_ERROR__TAPE_ALREADY_INITIALIZED]: `Price tape account is already initialized`,
     [AIRBAG_ERROR__TRUNCATED_ORACLE_DATA]: `Oracle account data is truncated`,
     [AIRBAG_ERROR__UNAUTHORIZED_ADMIN]: `Signer is not the Config admin`,
     [AIRBAG_ERROR__UNAUTHORIZED_KEEPER]: `Signer is not the Config keeper`,
     [AIRBAG_ERROR__VAULT_ALREADY_INITIALIZED]: `Vault account is already initialized`,
+    [AIRBAG_ERROR__VAULT_INSOLVENT]: `Locked payouts would exceed the vault balance`,
     [AIRBAG_ERROR__WINDOW_OUT_OF_BOUNDS]: `Cover window is outside the asset's allowed bounds`,
+    [AIRBAG_ERROR__WINDOW_OUT_OF_RANGE]: `Cover window is outside the allowed range`,
   };
 }
 
