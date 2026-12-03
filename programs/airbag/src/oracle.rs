@@ -7,10 +7,14 @@ use crate::{errors::AirbagError, state::asset::Asset};
 // sha256("account:PriceUpdateV2")[..8], also present in every T12 fixture.
 const PRICE_UPDATE_V2_DISCRIMINATOR: [u8; 8] = [34, 241, 35, 99, 157, 126, 244, 205];
 const FULL_PRICE_UPDATE_LEN: usize = 133;
+const CHAINLINK_TRANSMISSIONS_DISCRIMINATOR: [u8; 8] =
+    [0x60, 0xb3, 0x45, 0x42, 0x80, 0x81, 0x49, 0x75];
+const CHAINLINK_TRANSMISSIONS_LEN: usize = 248;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PriceSource {
     Pyth,
+    Chainlink,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -68,6 +72,61 @@ pub fn parse_pyth_price(
         publish_ts,
         source: PriceSource::Pyth,
     })
+}
+
+/// Parses the latest Chainlink transmission. `owner` must be the runtime
+/// account owner, and `asset` must come from the validated Airbag Asset account.
+/// Answers are normalized to USD x 1e8 with checked integer arithmetic.
+pub fn parse_chainlink_price(
+    owner: &Address,
+    data: &[u8],
+    asset: &Asset,
+) -> Result<Price, ProgramError> {
+    if owner != &asset.chainlink_owner {
+        return Err(AirbagError::InvalidOracleOwner.into());
+    }
+    if read_array::<8>(data, 0)? != CHAINLINK_TRANSMISSIONS_DISCRIMINATOR {
+        return Err(AirbagError::InvalidOracleDiscriminator.into());
+    }
+    if data.len() < CHAINLINK_TRANSMISSIONS_LEN {
+        return Err(AirbagError::TruncatedOracleData.into());
+    }
+
+    // Transmissions layout: decimals@138, timestamp i64@208, answer i128@216.
+    let decimals = *data.get(138).ok_or(AirbagError::TruncatedOracleData)?;
+    let publish_ts = i64::from_le_bytes(read_array(data, 208)?);
+    let answer = i128::from_le_bytes(read_array(data, 216)?);
+
+    Ok(Price {
+        value: normalize_chainlink_price(answer, decimals)?,
+        publish_ts,
+        source: PriceSource::Chainlink,
+    })
+}
+
+fn normalize_chainlink_price(answer: i128, decimals: u8) -> Result<u64, ProgramError> {
+    if answer <= 0 {
+        return Err(AirbagError::InvalidOraclePrice.into());
+    }
+    let answer = u128::try_from(answer).map_err(|_| AirbagError::InvalidOraclePrice)?;
+    let value = if decimals <= 8 {
+        let scale = 10_u128
+            .checked_pow(u32::from(8 - decimals))
+            .ok_or(AirbagError::OraclePriceOverflow)?;
+        answer
+            .checked_mul(scale)
+            .ok_or(AirbagError::OraclePriceOverflow)?
+    } else {
+        let scale = 10_u128
+            .checked_pow(u32::from(decimals - 8))
+            .ok_or(AirbagError::InvalidOraclePrice)?;
+        answer / scale
+    };
+    let value = u64::try_from(value).map_err(|_| AirbagError::OraclePriceOverflow)?;
+    if value == 0 {
+        return Err(AirbagError::InvalidOraclePrice.into());
+    }
+    Ok(value)
 }
 
 fn normalize_pyth_price(price: i64, exponent: i32) -> Result<u64, ProgramError> {
