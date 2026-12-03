@@ -24,6 +24,7 @@ struct Fixture {
     payer: Keypair,
     admin: Keypair,
     buyer: Keypair,
+    keeper: Keypair,
     config: Pubkey,
     asset: Pubkey,
     vault: Pubkey,
@@ -143,6 +144,7 @@ impl Fixture {
             payer,
             admin,
             buyer,
+            keeper,
             config,
             asset,
             vault,
@@ -296,7 +298,7 @@ fn real_asset_rejects_a_window_below_fifteen_minutes_at_buy_level() {
 }
 
 #[test]
-fn demo_cover_accepts_five_minute_window_and_reads_latest_tape_entry() {
+fn demo_cover_accepts_five_minute_window_and_triggers_only_demo_vault() {
     let mut fixture = Fixture::new();
     let (demo_vault, _) = Pubkey::find_program_address(&[VAULT_SEED, &[1]], &airbag::ID);
     let demo_custody = Pubkey::find_program_address(&[b"vault_token", &[1]], &airbag::ID).0;
@@ -429,6 +431,46 @@ fn demo_cover_accepts_five_minute_window_and_reads_latest_tape_entry() {
             - i64::from_le_bytes(cover_account.data[91..99].try_into().unwrap()),
         300
     );
+    let main_vault_before = fixture.svm.get_account(&fixture.vault).unwrap();
+    let main_custody_before = fixture.svm.get_account(&fixture.custody).unwrap();
+    let before_tokens = read_token_balance(&fixture.svm, &fixture.buyer_token);
+    let mut tape_account = fixture.svm.get_account(&tape).unwrap();
+    let mut header = airbag::state::price_tape::PriceTape::read_from(&tape_account.data).unwrap();
+    header
+        .append(
+            &mut tape_account.data,
+            airbag::state::price_tape::PriceTapeEntry {
+                price: 14_000_000_000,
+                ts: u32::try_from(TEST_TS + 141).unwrap(),
+                source: 2,
+            },
+        )
+        .unwrap();
+    fixture.svm.set_account(tape, tape_account).unwrap();
+    set_clock_timestamp(&mut fixture.svm, TEST_TS + 142);
+    let mut instruction = trigger_instruction(&fixture, nonce);
+    instruction.accounts[2].pubkey = demo_vault;
+    instruction.accounts[5].pubkey = demo_custody;
+    instruction.accounts[6].pubkey = tape;
+    let result = send_transaction(&mut fixture.svm, &fixture.payer, &[instruction], &[]);
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    assert_eq!(
+        read_token_balance(&fixture.svm, &fixture.buyer_token),
+        before_tokens + 100_000_000
+    );
+    assert!(fixture.svm.get_account(&cover).is_none());
+    assert_eq!(
+        fixture.svm.get_account(&fixture.vault).unwrap(),
+        main_vault_before
+    );
+    assert_eq!(
+        fixture.svm.get_account(&fixture.custody).unwrap(),
+        main_custody_before
+    );
+    assert!(result
+        .inner_instruction_data
+        .iter()
+        .any(|data| data.len() == 98 && data[8] == 4 && data[97] == 2));
 }
 
 #[test]
@@ -683,4 +725,646 @@ fn feed_id(hex: &str) -> [u8; 32] {
         *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap();
     }
     output
+}
+
+// Trigger exercises purchased covers through the same transaction seam.
+fn trigger_instruction(fixture: &Fixture, nonce: u64) -> Instruction {
+    let mut data = vec![16];
+    data.extend_from_slice(&nonce.to_le_bytes());
+    Instruction {
+        program_id: airbag::ID,
+        accounts: vec![
+            AccountMeta::new_readonly(fixture.payer.pubkey(), true),
+            AccountMeta::new(fixture.cover_address(nonce), false),
+            AccountMeta::new(fixture.vault, false),
+            AccountMeta::new(fixture.buyer.pubkey(), false),
+            AccountMeta::new(fixture.buyer_token.pubkey(), false),
+            AccountMeta::new(fixture.custody, false),
+            AccountMeta::new_readonly(fixture.tape, false),
+            AccountMeta::new_readonly(token_program(), false),
+            AccountMeta::new_readonly(event_authority(), false),
+            AccountMeta::new_readonly(airbag::ID, false),
+        ],
+        data,
+    }
+}
+
+fn install_trigger_tape(fixture: &mut Fixture, entries: &[(u64, i64, u8)]) {
+    use airbag::state::price_tape::{PriceTape, PriceTapeEntry, PRICE_TAPE_DISCRIMINATOR};
+    let mut data = vec![0; PriceTape::LEN];
+    let mut tape = PriceTape {
+        discriminator: PRICE_TAPE_DISCRIMINATOR,
+        asset_id: 0,
+        head: 0,
+        count: 0,
+        last_ts_pyth: 0,
+        last_ts_chainlink: 0,
+        last_ts_demo: 0,
+    };
+    tape.write_header(&mut data).unwrap();
+    for &(price, ts, source) in entries {
+        tape.append(
+            &mut data,
+            PriceTapeEntry {
+                price,
+                ts: u32::try_from(ts).unwrap(),
+                source,
+            },
+        )
+        .unwrap();
+    }
+    fixture
+        .svm
+        .set_account(
+            fixture.tape,
+            solana_sdk::account::Account {
+                lamports: fixture.svm.minimum_balance_for_rent_exemption(data.len()),
+                data,
+                owner: airbag::ID,
+                executable: false,
+                rent_epoch: 0,
+            },
+        )
+        .unwrap();
+}
+
+fn buy_trigger_cover(fixture: &mut Fixture, side: u8) {
+    let limit = if side == 0 {
+        14_250_000_000
+    } else {
+        15_750_000_000
+    };
+    let buy = fixture.buy_instruction(42, side, limit, 14_400, 100_000_000, u64::MAX);
+    let result = send_transaction(&mut fixture.svm, &fixture.payer, &[buy], &[&fixture.buyer]);
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+}
+
+#[test]
+fn anyone_triggers_a_touch_pays_owner_closes_cover_and_returns_rent() {
+    let mut fixture = Fixture::new();
+    buy_trigger_cover(&mut fixture, 0);
+    let cover = fixture.cover_address(42);
+    let rent = fixture.svm.get_account(&cover).unwrap().lamports;
+    let owner_lamports = fixture
+        .svm
+        .get_account(&fixture.buyer.pubkey())
+        .unwrap()
+        .lamports;
+    let before_owner = read_token_balance(&fixture.svm, &fixture.buyer_token);
+    let before_custody = token_amount(&fixture.svm, fixture.custody);
+    install_trigger_tape(&mut fixture, &[(14_000_000_000, TEST_TS + 141, 0)]);
+    set_clock_timestamp(&mut fixture.svm, TEST_TS + 142);
+    let instruction = trigger_instruction(&fixture, 42);
+    let result = send_transaction(&mut fixture.svm, &fixture.payer, &[instruction], &[]);
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    assert_eq!(
+        read_token_balance(&fixture.svm, &fixture.buyer_token),
+        before_owner + 100_000_000
+    );
+    assert_eq!(
+        token_amount(&fixture.svm, fixture.custody),
+        before_custody - 100_000_000
+    );
+    assert!(fixture.svm.get_account(&cover).is_none());
+    assert_eq!(
+        fixture
+            .svm
+            .get_account(&fixture.buyer.pubkey())
+            .unwrap()
+            .lamports,
+        owner_lamports + rent
+    );
+    let vault_account = fixture.svm.get_account(&fixture.vault).unwrap();
+    let vault = airbag::state::vault::Vault::read_from(&vault_account.data).unwrap();
+    assert_eq!(vault.locked, 0);
+    assert_eq!(vault.locked_by_asset_side, [[0; 2]; 4]);
+    let mut expected = vec![228, 69, 165, 46, 81, 203, 154, 29, 4];
+    expected.extend_from_slice(cover.as_ref());
+    expected.extend_from_slice(fixture.buyer.pubkey().as_ref());
+    expected.extend_from_slice(&100_000_000_u64.to_le_bytes());
+    expected.extend_from_slice(&14_000_000_000_u64.to_le_bytes());
+    expected.extend_from_slice(&(TEST_TS + 141).to_le_bytes());
+    expected.push(0);
+    assert!(result.inner_instruction_data.contains(&expected));
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    assert!(result.logs.contains(&format!(
+        "Program data: {}",
+        STANDARD.encode(&expected[8..])
+    )));
+}
+
+fn trigger_snapshot(fixture: &Fixture) -> Vec<Option<solana_sdk::account::Account>> {
+    [
+        fixture.cover_address(42),
+        fixture.vault,
+        fixture.buyer.pubkey(),
+        fixture.buyer_token.pubkey(),
+        fixture.custody,
+        fixture.tape,
+    ]
+    .iter()
+    .map(|address| fixture.svm.get_account(address))
+    .collect()
+}
+
+fn assert_trigger_failure(
+    fixture: &mut Fixture,
+    instruction: Instruction,
+    expected: solana_sdk::instruction::InstructionError,
+) {
+    let before = trigger_snapshot(fixture);
+    let result = send_transaction(&mut fixture.svm, &fixture.payer, &[instruction], &[]);
+    assert_eq!(
+        result.transaction_error,
+        Some(solana_sdk::transaction::TransactionError::InstructionError(
+            0, expected
+        )),
+        "{:?}",
+        result.logs
+    );
+    assert_eq!(
+        trigger_snapshot(fixture),
+        before,
+        "failed trigger must leave cover, owner, vault and tape unchanged"
+    );
+}
+
+#[test]
+fn trigger_rejects_touches_outside_window_non_touching_prices_and_empty_tapes() {
+    use solana_sdk::instruction::InstructionError;
+    for side in [0, 1] {
+        let limit = if side == 0 {
+            14_250_000_000
+        } else {
+            15_750_000_000
+        };
+        for entries in [
+            vec![],
+            vec![(limit, TEST_TS + 139, 0)],
+            vec![(limit, TEST_TS + 14_541, 1)],
+            vec![(15_000_000_000, TEST_TS + 141, 0)],
+            vec![
+                (limit, TEST_TS + 139, 0),
+                (limit, TEST_TS + 14_541, 1),
+                (15_000_000_000, TEST_TS + 141, 0),
+            ],
+        ] {
+            let mut fixture = Fixture::new();
+            buy_trigger_cover(&mut fixture, side);
+            install_trigger_tape(&mut fixture, &entries);
+            set_clock_timestamp(&mut fixture.svm, TEST_TS + 14_542);
+            let instruction = trigger_instruction(&fixture, 42);
+            assert_trigger_failure(&mut fixture, instruction, InstructionError::Custom(32));
+        }
+    }
+}
+
+#[test]
+fn chainlink_only_touch_triggers_even_when_pyth_never_touched() {
+    let mut fixture = Fixture::new();
+    buy_trigger_cover(&mut fixture, 0);
+    install_trigger_tape(&mut fixture, &[]);
+    // Record both real fixture-backed feeds through observe: Pyth stays above
+    // the long limit while only Chainlink crosses it.
+    for (address, offset) in [(fixture.pyth, 93), (fixture.chainlink, 208)] {
+        let mut account = fixture.svm.get_account(&address).unwrap();
+        account.data[offset..offset + 8].copy_from_slice(&(TEST_TS + 142).to_le_bytes());
+        if address == fixture.chainlink {
+            account.data[216..232].copy_from_slice(&14_000_000_000_i128.to_le_bytes());
+        }
+        fixture.svm.set_account(address, account).unwrap();
+    }
+    set_clock_timestamp(&mut fixture.svm, TEST_TS + 144);
+    let observe = Instruction {
+        program_id: airbag::ID,
+        accounts: vec![
+            AccountMeta::new_readonly(fixture.keeper.pubkey(), true),
+            AccountMeta::new_readonly(fixture.config, false),
+            AccountMeta::new_readonly(fixture.asset, false),
+            AccountMeta::new(fixture.tape, false),
+            AccountMeta::new_readonly(fixture.pyth, false),
+            AccountMeta::new_readonly(fixture.chainlink, false),
+        ],
+        data: vec![12],
+    };
+    let result = send_transaction(
+        &mut fixture.svm,
+        &fixture.payer,
+        &[observe],
+        &[&fixture.keeper],
+    );
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    let before = read_token_balance(&fixture.svm, &fixture.buyer_token);
+    let instruction = trigger_instruction(&fixture, 42);
+    let result = send_transaction(&mut fixture.svm, &fixture.payer, &[instruction], &[]);
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    assert_eq!(
+        read_token_balance(&fixture.svm, &fixture.buyer_token),
+        before + 100_000_000
+    );
+    let event = result
+        .inner_instruction_data
+        .iter()
+        .find(|data| data.len() == 98 && data[8] == 4)
+        .unwrap();
+    assert_eq!(event[97], 1);
+    assert_eq!(read_u64(event, 81), 14_000_000_000);
+    assert_eq!(read_u64(event, 89), u64::try_from(TEST_TS + 142).unwrap());
+}
+
+#[test]
+fn trigger_includes_both_time_boundaries_and_exact_limit_for_both_sides() {
+    for side in [0, 1] {
+        for ts in [TEST_TS + 140, TEST_TS + 14_540] {
+            let mut fixture = Fixture::new();
+            buy_trigger_cover(&mut fixture, side);
+            let limit = if side == 0 {
+                14_250_000_000
+            } else {
+                15_750_000_000
+            };
+            install_trigger_tape(&mut fixture, &[(limit, ts, 0)]);
+            // Historical touches remain payable even after the cover window ended.
+            set_clock_timestamp(&mut fixture.svm, TEST_TS + 14_541);
+            let instruction = trigger_instruction(&fixture, 42);
+            let result = send_transaction(&mut fixture.svm, &fixture.payer, &[instruction], &[]);
+            assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+            assert!(fixture
+                .svm
+                .get_account(&fixture.cover_address(42))
+                .is_none());
+        }
+    }
+}
+
+#[test]
+fn trigger_before_start_is_not_active_even_with_a_recorded_touch() {
+    let mut fixture = Fixture::new();
+    buy_trigger_cover(&mut fixture, 0);
+    install_trigger_tape(&mut fixture, &[(14_000_000_000, TEST_TS + 21, 0)]);
+    let instruction = trigger_instruction(&fixture, 42);
+    assert_trigger_failure(
+        &mut fixture,
+        instruction,
+        solana_sdk::instruction::InstructionError::Custom(33),
+    );
+}
+
+#[test]
+fn trigger_rejects_a_payout_destination_not_owned_by_cover_owner() {
+    let mut fixture = Fixture::new();
+    buy_trigger_cover(&mut fixture, 0);
+    install_trigger_tape(&mut fixture, &[(14_000_000_000, TEST_TS + 141, 0)]);
+    set_clock_timestamp(&mut fixture.svm, TEST_TS + 142);
+    let attacker_token = create_token_account(
+        &mut fixture.svm,
+        &fixture.payer,
+        &fixture.mint,
+        fixture.payer.pubkey(),
+    );
+    let mut instruction = trigger_instruction(&fixture, 42);
+    instruction.accounts[4].pubkey = attacker_token.pubkey();
+    assert_trigger_failure(
+        &mut fixture,
+        instruction,
+        solana_sdk::instruction::InstructionError::InvalidAccountData,
+    );
+    assert_eq!(read_token_balance(&fixture.svm, &attacker_token), 0);
+}
+
+#[test]
+fn trigger_works_while_purchases_are_paused_and_replay_cannot_pay_again() {
+    let mut fixture = Fixture::new();
+    buy_trigger_cover(&mut fixture, 0);
+    let pause = Instruction {
+        program_id: airbag::ID,
+        accounts: vec![
+            AccountMeta::new_readonly(fixture.admin.pubkey(), true),
+            AccountMeta::new(fixture.config, false),
+        ],
+        data: vec![3],
+    };
+    let result = send_transaction(
+        &mut fixture.svm,
+        &fixture.payer,
+        &[pause],
+        &[&fixture.admin],
+    );
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    install_trigger_tape(&mut fixture, &[(14_000_000_000, TEST_TS + 141, 0)]);
+    set_clock_timestamp(&mut fixture.svm, TEST_TS + 142);
+    let instruction = trigger_instruction(&fixture, 42);
+    let result = send_transaction(
+        &mut fixture.svm,
+        &fixture.payer,
+        &[instruction.clone()],
+        &[],
+    );
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    let before = trigger_snapshot(&fixture);
+    let replay = send_transaction(&mut fixture.svm, &fixture.payer, &[instruction], &[]);
+    assert!(replay.transaction_error.is_some());
+    assert_eq!(trigger_snapshot(&fixture), before);
+}
+
+#[test]
+fn trigger_scans_the_wrapped_tape_and_ignores_overwritten_touches() {
+    for retained in [false, true] {
+        let mut fixture = Fixture::new();
+        buy_trigger_cover(&mut fixture, 0);
+        let mut entries = vec![(14_000_000_000, TEST_TS + 140, 0)];
+        entries.extend((1..=2048).map(|i| (15_000_000_000, TEST_TS + 140 + i, 0)));
+        if retained {
+            entries[2047].0 = 14_000_000_000;
+        }
+        install_trigger_tape(&mut fixture, &entries);
+        set_clock_timestamp(&mut fixture.svm, TEST_TS + 3_000);
+        let instruction = trigger_instruction(&fixture, 42);
+        let before = trigger_snapshot(&fixture);
+        let result = send_transaction(&mut fixture.svm, &fixture.payer, &[instruction], &[]);
+        if retained {
+            assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+        } else {
+            assert_eq!(result.error_code, Some(32), "{:?}", result.logs);
+            assert_eq!(trigger_snapshot(&fixture), before);
+        }
+        assert!(result.compute_units_consumed < 200_000);
+    }
+}
+
+#[test]
+fn trigger_preserves_other_covers_locks_exposure_and_lp_shares() {
+    let mut fixture = Fixture::new();
+    buy_trigger_cover(&mut fixture, 0);
+    let second = fixture.buy_instruction(43, 1, 15_750_000_000, 14_400, 50_000_000, u64::MAX);
+    let result = send_transaction(
+        &mut fixture.svm,
+        &fixture.payer,
+        &[second],
+        &[&fixture.buyer],
+    );
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    let second_cover = fixture.svm.get_account(&fixture.cover_address(43)).unwrap();
+    let mut vault = fixture.svm.get_account(&fixture.vault).unwrap();
+    // Model existing LP shares independently of cover purchases.
+    vault.data[66..82].copy_from_slice(&987_654_321_u128.to_le_bytes());
+    fixture.svm.set_account(fixture.vault, vault).unwrap();
+    install_trigger_tape(&mut fixture, &[(14_000_000_000, TEST_TS + 141, 0)]);
+    set_clock_timestamp(&mut fixture.svm, TEST_TS + 142);
+    let instruction = trigger_instruction(&fixture, 42);
+    let result = send_transaction(&mut fixture.svm, &fixture.payer, &[instruction], &[]);
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    let account = fixture.svm.get_account(&fixture.vault).unwrap();
+    let vault = airbag::state::vault::Vault::read_from(&account.data).unwrap();
+    assert_eq!(vault.total_shares, 987_654_321);
+    assert_eq!(vault.locked, 50_000_000);
+    assert_eq!(
+        vault.locked_by_asset_side,
+        [[0, 50_000_000], [0; 2], [0; 2], [0; 2]]
+    );
+    assert_eq!(
+        fixture.svm.get_account(&fixture.cover_address(43)).unwrap(),
+        second_cover
+    );
+}
+
+#[test]
+fn trigger_validates_signer_writable_accounts_programs_and_nonce() {
+    use solana_sdk::instruction::InstructionError;
+    let mut fixture = Fixture::new();
+    buy_trigger_cover(&mut fixture, 0);
+    install_trigger_tape(&mut fixture, &[(14_000_000_000, TEST_TS + 141, 0)]);
+    set_clock_timestamp(&mut fixture.svm, TEST_TS + 142);
+    let valid = trigger_instruction(&fixture, 42);
+    let mut missing_signature = valid.clone();
+    missing_signature.accounts[0] = AccountMeta::new_readonly(fixture.admin.pubkey(), false);
+    assert_trigger_failure(
+        &mut fixture,
+        missing_signature,
+        InstructionError::MissingRequiredSignature,
+    );
+    for index in 1..=5 {
+        let mut instruction = valid.clone();
+        instruction.accounts[index].is_writable = false;
+        assert_trigger_failure(
+            &mut fixture,
+            instruction,
+            InstructionError::InvalidAccountData,
+        );
+    }
+    // Solana always demotes executable accounts to read-only.
+    for index in [6, 8] {
+        let mut instruction = valid.clone();
+        instruction.accounts[index].is_writable = true;
+        assert_trigger_failure(
+            &mut fixture,
+            instruction,
+            InstructionError::InvalidAccountData,
+        );
+    }
+    for (index, expected) in [
+        (7, InstructionError::IncorrectProgramId),
+        (8, InstructionError::Custom(0)),
+        (9, InstructionError::IncorrectProgramId),
+    ] {
+        let mut instruction = valid.clone();
+        instruction.accounts[index].pubkey = fixture.admin.pubkey();
+        assert_trigger_failure(&mut fixture, instruction, expected);
+    }
+    let mut wrong_nonce = valid.clone();
+    wrong_nonce.data[1..].copy_from_slice(&43_u64.to_le_bytes());
+    assert_trigger_failure(&mut fixture, wrong_nonce, InstructionError::InvalidSeeds);
+    for data in [vec![16], vec![16; 8], vec![16; 10]] {
+        let mut instruction = valid.clone();
+        instruction.data = data;
+        assert_trigger_failure(
+            &mut fixture,
+            instruction,
+            InstructionError::InvalidInstructionData,
+        );
+    }
+    let mut missing_account = valid;
+    missing_account.accounts.pop();
+    // Pinocchio 0.10 returns this legacy runtime error for too few metas.
+    #[allow(deprecated)]
+    let not_enough_accounts = InstructionError::NotEnoughAccountKeys;
+    assert_trigger_failure(&mut fixture, missing_account, not_enough_accounts);
+}
+
+#[test]
+fn trigger_validates_program_owners_discriminators_lengths_and_pdas() {
+    use solana_sdk::instruction::InstructionError;
+    let mut fixture = Fixture::new();
+    buy_trigger_cover(&mut fixture, 0);
+    install_trigger_tape(&mut fixture, &[(14_000_000_000, TEST_TS + 141, 0)]);
+    set_clock_timestamp(&mut fixture.svm, TEST_TS + 142);
+    let valid = trigger_instruction(&fixture, 42);
+    for index in [1, 2, 6] {
+        let address = valid.accounts[index].pubkey;
+        let original = fixture.svm.get_account(&address).unwrap();
+        for bad_shape in [0, 1, 2] {
+            let mut changed = original.clone();
+            let expected = match bad_shape {
+                0 => {
+                    changed.owner = SYSTEM_PROGRAM;
+                    InstructionError::InvalidAccountOwner
+                }
+                1 => {
+                    changed.data[0] = 99;
+                    InstructionError::InvalidAccountData
+                }
+                _ => {
+                    changed.data.pop();
+                    InstructionError::InvalidAccountData
+                }
+            };
+            fixture.svm.set_account(address, changed).unwrap();
+            assert_trigger_failure(&mut fixture, valid.clone(), expected);
+        }
+        fixture.svm.set_account(address, original.clone()).unwrap();
+        let spoofed_address = Pubkey::new_unique();
+        fixture.svm.set_account(spoofed_address, original).unwrap();
+        let mut spoof = valid.clone();
+        spoof.accounts[index].pubkey = spoofed_address;
+        let expected = if index == 2 {
+            InstructionError::InvalidAccountData
+        } else {
+            InstructionError::InvalidSeeds
+        };
+        assert_trigger_failure(&mut fixture, spoof, expected);
+    }
+    for index in [1, 2] {
+        let address = valid.accounts[index].pubkey;
+        let original = fixture.svm.get_account(&address).unwrap();
+        let mut changed = original.clone();
+        let last = changed.data.last_mut().unwrap();
+        *last = last.wrapping_sub(1);
+        fixture.svm.set_account(address, changed).unwrap();
+        assert_trigger_failure(&mut fixture, valid.clone(), InstructionError::InvalidSeeds);
+        fixture.svm.set_account(address, original).unwrap();
+    }
+}
+
+#[test]
+fn trigger_validates_cover_state_owner_asset_vault_and_token_relationships() {
+    use solana_sdk::instruction::InstructionError;
+    let mut fixture = Fixture::new();
+    buy_trigger_cover(&mut fixture, 0);
+    install_trigger_tape(&mut fixture, &[(14_000_000_000, TEST_TS + 141, 0)]);
+    set_clock_timestamp(&mut fixture.svm, TEST_TS + 142);
+    let valid = trigger_instruction(&fixture, 42);
+    let mut wrong_owner = valid.clone();
+    wrong_owner.accounts[3].pubkey = fixture.admin.pubkey();
+    assert_trigger_failure(
+        &mut fixture,
+        wrong_owner,
+        InstructionError::InvalidAccountData,
+    );
+    for (offset, value, expected) in [
+        (107, 1, InstructionError::Custom(33)),
+        (107, 2, InstructionError::Custom(33)),
+        (33, 4, InstructionError::InvalidAccountData),
+        (33, 3, InstructionError::InvalidAccountData),
+    ] {
+        let cover = fixture.cover_address(42);
+        let original = fixture.svm.get_account(&cover).unwrap();
+        let mut changed = original.clone();
+        changed.data[offset] = value;
+        fixture.svm.set_account(cover, changed).unwrap();
+        assert_trigger_failure(&mut fixture, valid.clone(), expected);
+        fixture.svm.set_account(cover, original).unwrap();
+    }
+    let cover_address = fixture.cover_address(42);
+    let original_cover = fixture.svm.get_account(&cover_address).unwrap();
+    let mut changed_cover = original_cover.clone();
+    changed_cover.data[34..66].copy_from_slice(Pubkey::new_unique().as_ref());
+    fixture
+        .svm
+        .set_account(cover_address, changed_cover)
+        .unwrap();
+    assert_trigger_failure(
+        &mut fixture,
+        valid.clone(),
+        InstructionError::InvalidAccountData,
+    );
+    fixture
+        .svm
+        .set_account(cover_address, original_cover)
+        .unwrap();
+    let original_tape = fixture.svm.get_account(&fixture.tape).unwrap();
+    let mut changed_tape = original_tape.clone();
+    changed_tape.data[1] = 1;
+    fixture.svm.set_account(fixture.tape, changed_tape).unwrap();
+    assert_trigger_failure(
+        &mut fixture,
+        valid.clone(),
+        InstructionError::InvalidAccountData,
+    );
+    fixture
+        .svm
+        .set_account(fixture.tape, original_tape)
+        .unwrap();
+    let mut wrong_custody = valid.clone();
+    wrong_custody.accounts[5].pubkey = fixture.buyer_token.pubkey();
+    assert_trigger_failure(
+        &mut fixture,
+        wrong_custody,
+        InstructionError::InvalidAccountData,
+    );
+    let mut self_transfer = valid.clone();
+    self_transfer.accounts[4].pubkey = fixture.custody;
+    assert_trigger_failure(
+        &mut fixture,
+        self_transfer,
+        InstructionError::InvalidArgument,
+    );
+    for index in [4, 5] {
+        let address = valid.accounts[index].pubkey;
+        let original = fixture.svm.get_account(&address).unwrap();
+        for field in [0, 1, 2, 3] {
+            let mut changed = original.clone();
+            let expected = match field {
+                0 => {
+                    changed.owner = SYSTEM_PROGRAM;
+                    InstructionError::InvalidAccountOwner
+                }
+                1 => {
+                    changed.data[..32].copy_from_slice(Pubkey::new_unique().as_ref());
+                    InstructionError::InvalidAccountData
+                }
+                2 => {
+                    changed.data[32..64].copy_from_slice(fixture.admin.pubkey().as_ref());
+                    InstructionError::InvalidAccountData
+                }
+                _ => {
+                    changed.data[108] = 0;
+                    InstructionError::InvalidAccountData
+                }
+            };
+            fixture.svm.set_account(address, changed).unwrap();
+            assert_trigger_failure(&mut fixture, valid.clone(), expected);
+        }
+        fixture.svm.set_account(address, original).unwrap();
+    }
+}
+
+#[test]
+fn trigger_fails_atomically_on_accounting_underflow_or_insolvency() {
+    use solana_sdk::instruction::InstructionError;
+    let mut fixture = Fixture::new();
+    buy_trigger_cover(&mut fixture, 0);
+    install_trigger_tape(&mut fixture, &[(14_000_000_000, TEST_TS + 141, 0)]);
+    set_clock_timestamp(&mut fixture.svm, TEST_TS + 142);
+    let valid = trigger_instruction(&fixture, 42);
+    let original = fixture.svm.get_account(&fixture.vault).unwrap();
+    for (offset, amount, expected) in [
+        (82, 99_999_999_u64, InstructionError::ArithmeticOverflow),
+        (90, 99_999_999, InstructionError::ArithmeticOverflow),
+        (82, u64::MAX, InstructionError::Custom(30)),
+    ] {
+        let mut changed = original.clone();
+        changed.data[offset..offset + 8].copy_from_slice(&amount.to_le_bytes());
+        fixture.svm.set_account(fixture.vault, changed).unwrap();
+        assert_trigger_failure(&mut fixture, valid.clone(), expected);
+    }
 }

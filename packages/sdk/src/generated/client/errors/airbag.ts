@@ -47,6 +47,8 @@ export const AIRBAG_ERROR__PAYOUT_TOO_LARGE = 0x1c; // 28
 export const AIRBAG_ERROR__PAYOUT_ZERO = 0x1d; // 29
 export const AIRBAG_ERROR__VAULT_INSOLVENT = 0x1e; // 30
 export const AIRBAG_ERROR__ASSET_VAULT_MISMATCH = 0x1f; // 31
+export const AIRBAG_ERROR__NO_TOUCH = 0x20; // 32
+export const AIRBAG_ERROR__NOT_ACTIVE = 0x21; // 33
 
 export type AirbagError =
   | typeof AIRBAG_ERROR__ASSET_VAULT_MISMATCH
@@ -62,7 +64,9 @@ export type AirbagError =
   | typeof AIRBAG_ERROR__INVALID_ORACLE_PRICE
   | typeof AIRBAG_ERROR__LIMIT_TOO_CLOSE
   | typeof AIRBAG_ERROR__LIMIT_WRONG_SIDE
+  | typeof AIRBAG_ERROR__NOT_ACTIVE
   | typeof AIRBAG_ERROR__NOTHING_NEW
+  | typeof AIRBAG_ERROR__NO_TOUCH
   | typeof AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED
   | typeof AIRBAG_ERROR__ORACLE_PRICE_OVERFLOW
   | typeof AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS
@@ -98,7 +102,9 @@ if (process.env["NODE_ENV"] !== "production") {
     [AIRBAG_ERROR__INVALID_ORACLE_PRICE]: `Oracle price is not positive in USD x 1e8`,
     [AIRBAG_ERROR__LIMIT_TOO_CLOSE]: `Limit must be at least the configured distance on the selected side`,
     [AIRBAG_ERROR__LIMIT_WRONG_SIDE]: `Limit is on the wrong side of the spot price`,
+    [AIRBAG_ERROR__NOT_ACTIVE]: `Cover is not active`,
     [AIRBAG_ERROR__NOTHING_NEW]: `No newer oracle prices were appended`,
+    [AIRBAG_ERROR__NO_TOUCH]: `No recorded price touched the limit during the active window`,
     [AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED]: `Oracle update is not fully verified`,
     [AIRBAG_ERROR__ORACLE_PRICE_OVERFLOW]: `Oracle price overflows USD x 1e8`,
     [AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS]: `Parameter is outside its allowed bounds`,

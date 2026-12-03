@@ -70,6 +70,10 @@ pub enum AirbagError {
     VaultInsolvent = 30,
     #[error("Asset and vault do not match")]
     AssetVaultMismatch = 31,
+    #[error("No recorded price touched the limit during the active window")]
+    NoTouch = 32,
+    #[error("Cover is not active")]
+    NotActive = 33,
 }
 
 impl From<AirbagError> for ProgramError {

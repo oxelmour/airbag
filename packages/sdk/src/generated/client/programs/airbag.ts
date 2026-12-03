@@ -69,6 +69,7 @@ import {
   getSetKeeperInstruction,
   getSetParamsInstruction,
   getSetVolatilityInstruction,
+  getTriggerInstruction,
   getUnpauseInstruction,
   getWithdrawInstruction,
   parseAddAssetInstruction,
@@ -86,6 +87,7 @@ import {
   parseSetKeeperInstruction,
   parseSetParamsInstruction,
   parseSetVolatilityInstruction,
+  parseTriggerInstruction,
   parseUnpauseInstruction,
   parseWithdrawInstruction,
   type AddAssetInput,
@@ -112,6 +114,7 @@ import {
   type ParsedSetKeeperInstruction,
   type ParsedSetParamsInstruction,
   type ParsedSetVolatilityInstruction,
+  type ParsedTriggerInstruction,
   type ParsedUnpauseInstruction,
   type ParsedWithdrawInstruction,
   type PauseInput,
@@ -120,6 +123,7 @@ import {
   type SetKeeperInput,
   type SetParamsInput,
   type SetVolatilityInput,
+  type TriggerInput,
   type UnpauseInput,
   type WithdrawInput,
 } from "../instructions/index.js";
@@ -190,6 +194,7 @@ export enum AirbagInstruction {
   EmitEvent,
   QuotePremium,
   BuyCover,
+  Trigger,
 }
 
 export function identifyAirbagInstruction(
@@ -247,6 +252,9 @@ export function identifyAirbagInstruction(
   if (containsBytes(data, getU8Encoder().encode(15), 0)) {
     return AirbagInstruction.BuyCover;
   }
+  if (containsBytes(data, getU8Encoder().encode(16), 0)) {
+    return AirbagInstruction.Trigger;
+  }
   throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_INSTRUCTION, {
     instructionData: data,
     programName: "airbag",
@@ -278,7 +286,8 @@ export type ParsedAirbagInstruction<
   | ({ instructionType: AirbagInstruction.Observe } & ParsedObserveInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.EmitEvent } & ParsedEmitEventInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.QuotePremium } & ParsedQuotePremiumInstruction<TProgram>)
-  | ({ instructionType: AirbagInstruction.BuyCover } & ParsedBuyCoverInstruction<TProgram>);
+  | ({ instructionType: AirbagInstruction.BuyCover } & ParsedBuyCoverInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.Trigger } & ParsedTriggerInstruction<TProgram>);
 
 export function parseAirbagInstruction<TProgram extends string>(
   instruction: Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array>
@@ -400,6 +409,13 @@ export function parseAirbagInstruction<TProgram extends string>(
         ...parseBuyCoverInstruction(instruction),
       };
     }
+    case AirbagInstruction.Trigger: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.Trigger,
+        ...parseTriggerInstruction(instruction),
+      };
+    }
     default:
       throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__UNRECOGNIZED_INSTRUCTION_TYPE, {
         instructionType: instructionType as string,
@@ -496,6 +512,10 @@ export type AirbagPluginInstructions = {
     input: BuyCoverInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getBuyCoverInstruction> & SelfPlanAndSendFunctions;
+  trigger: (
+    input: TriggerInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getTriggerInstruction> & SelfPlanAndSendFunctions;
 };
 
 export type AirbagPluginPdas = {
@@ -642,6 +662,13 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
             addSelfPlanAndSendFunctions(
               client,
               getBuyCoverInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          trigger: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getTriggerInstruction(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               })
             ),

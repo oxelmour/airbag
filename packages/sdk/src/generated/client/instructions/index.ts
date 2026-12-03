@@ -21,5 +21,6 @@ export * from "./quotePremium.js";
 export * from "./setKeeper.js";
 export * from "./setParams.js";
 export * from "./setVolatility.js";
+export * from "./trigger.js";
 export * from "./unpause.js";
 export * from "./withdraw.js";
