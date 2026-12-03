@@ -1,0 +1,42 @@
+{
+  "_fixture": "Recorded response shape from the documented T32 fields on 2026-12-03; synthetic values, not fetched live (offline VM). Assumptions: success/data envelope, unscaled decimal strings, amount in base units, margin in USD, isolated boolean, and liquidation_price supplied for both isolated and cross positions.",
+  "success": true,
+  "data": [
+    {
+      "symbol": "SOL",
+      "side": "bid",
+      "amount": "10",
+      "entry_price": "150",
+      "margin": "300",
+      "isolated": true,
+      "liquidation_price": "121.5"
+    },
+    {
+      "symbol": "BTC",
+      "side": "ask",
+      "amount": "0.02",
+      "entry_price": "95000",
+      "margin": "400",
+      "isolated": false,
+      "liquidation_price": "113500.25"
+    },
+    {
+      "symbol": "ETH",
+      "side": "bid",
+      "amount": "1.5",
+      "entry_price": "3200",
+      "margin": "600",
+      "isolated": false,
+      "liquidation_price": "2700.5"
+    },
+    {
+      "symbol": "DOGE",
+      "side": "ask",
+      "amount": "1000",
+      "entry_price": "0.4",
+      "margin": "80",
+      "isolated": true,
+      "liquidation_price": "0.475"
+    }
+  ]
+}
