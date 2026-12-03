@@ -1,7 +1,7 @@
 //! Per-asset zero-copy price tape.
 
 use codama::CodamaAccount;
-use pinocchio::{ProgramResult, error::ProgramError};
+use pinocchio::{error::ProgramError, ProgramResult};
 
 use super::AccountDiscriminator;
 
@@ -46,7 +46,15 @@ impl PriceTape {
     pub const LEN: usize = PRICE_TAPE_LEN;
 
     pub fn read_from(data: &[u8]) -> Result<Self, ProgramError> {
-        if data.len() != Self::LEN || data[0] != PRICE_TAPE_DISCRIMINATOR {
+        if data.len() != Self::LEN {
+            return Err(ProgramError::InvalidAccountData);
+        }
+        Self::read_header(data)
+    }
+
+    /// Validate the same header while initialization is still growing the account.
+    pub(crate) fn read_header(data: &[u8]) -> Result<Self, ProgramError> {
+        if data.len() < PRICE_TAPE_HEADER_LEN || data[0] != PRICE_TAPE_DISCRIMINATOR {
             return Err(ProgramError::InvalidAccountData);
         }
         let tape = Self {

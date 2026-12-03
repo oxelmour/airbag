@@ -7,6 +7,12 @@ mod expiry;
 #[path = "buy_cover/demo.rs"]
 mod demo;
 
+#[path = "buy_cover/sweep.rs"]
+mod sweep;
+
+#[path = "buy_cover/invariant.rs"]
+mod invariant;
+
 use common::{
     create_ausdc_mint, create_funded_payer, create_test_svm, create_token_account, event_authority,
     load_fixture_account, mint_to, read_token_balance, send_transaction, set_clock_timestamp,

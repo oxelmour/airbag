@@ -97,6 +97,7 @@ fn validate_admin_config(
 fn load_config(admin: &AccountView, config_account: &AccountView) -> Result<Config, ProgramError> {
     let data = config_account.try_borrow()?;
     let config = Config::read_from(&data)?;
+    super::deposit::validate_pda(config_account, &[CONFIG_SEED, &[config.bump]])?;
     if admin.address() != &config.admin {
         return Err(AirbagError::UnauthorizedAdmin.into());
     }

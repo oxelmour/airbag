@@ -137,7 +137,9 @@ fn load_config(config_account: &AccountView) -> Result<Config, ProgramError> {
     if config_account.address().as_array() != &CONFIG_ADDRESS_AND_BUMP.0 {
         return Err(ProgramError::InvalidSeeds);
     }
-    Config::read_from(&config_account.try_borrow()?)
+    let config = Config::read_from(&config_account.try_borrow()?)?;
+    super::deposit::validate_pda(config_account, &[CONFIG_SEED, &[config.bump]])?;
+    Ok(config)
 }
 
 fn validate_oracles(

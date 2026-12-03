@@ -85,3 +85,67 @@ fn premium_matches_shared_golden_vectors_on_sbf_and_stays_under_budget() {
         vectors.len()
     );
 }
+
+#[test]
+fn quote_rejects_invalid_parameters_lengths_and_unexpected_accounts() {
+    use solana_sdk::{
+        instruction::{AccountMeta, InstructionError},
+        signature::Signer,
+        transaction::TransactionError,
+    };
+    let mut svm = create_test_svm();
+    let payer = create_funded_payer(&mut svm);
+    let mut data = vec![14];
+    for value in [15_000_000_000_u64, 14_250_000_000, 900, 100_000_000] {
+        data.extend_from_slice(&value.to_le_bytes());
+    }
+    data.extend_from_slice(&10_000_u16.to_le_bytes());
+    data.extend_from_slice(&2_500_u16.to_le_bytes());
+    let valid = Instruction {
+        program_id: airbag::ID,
+        accounts: vec![],
+        data,
+    };
+    let mut invalid = Vec::new();
+    for (offset, value) in [
+        (1, 0),
+        (9, 0),
+        (17, 899),
+        (17, 604_801),
+        (17, u64::MAX),
+        (25, 1_000_000_001),
+        (25, u64::MAX),
+    ] {
+        let mut ix = valid.clone();
+        ix.data[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        invalid.push(ix);
+    }
+    for (offset, value) in [(33, 3_999_u16), (33, 20_001), (35, 999), (35, 5_001)] {
+        let mut ix = valid.clone();
+        ix.data[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+        invalid.push(ix);
+    }
+    for length in [1, 36, 38] {
+        let mut ix = valid.clone();
+        ix.data.resize(length, 0);
+        invalid.push(ix);
+    }
+    let mut ix = valid.clone();
+    ix.accounts
+        .push(AccountMeta::new_readonly(payer.pubkey(), false));
+    invalid.push(ix);
+    for ix in invalid {
+        let result = send_transaction(&mut svm, &payer, &[ix], &[]);
+        assert_eq!(
+            result.transaction_error,
+            Some(TransactionError::InstructionError(
+                0,
+                InstructionError::InvalidInstructionData
+            )),
+            "{:?}",
+            result.logs
+        );
+    }
+    let result = send_transaction(&mut svm, &payer, &[valid], &[]);
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+}
