@@ -1,0 +1,5 @@
+{
+  "_fixture": "Recorded response shape from the documented T32 account endpoint on 2026-12-03; synthetic success/data envelope, not fetched live (offline VM). Account risk fields were not documented, so data is an opaque object; cross liquidation prices use the documented positions liquidation_price field.",
+  "success": true,
+  "data": {}
+}

@@ -42,8 +42,8 @@ export interface Position {
   covered: boolean;
 }
 
-export type FetchPositionsResult =
-  { venue: "jupiter"; positions: Position[] } | { venue: "jupiter"; error: string };
+export type FetchPositionsResult<V extends Venue = Venue> =
+  { venue: V; positions: Position[] } | { venue: V; error: string };
 
 export interface FetchPositionsOptions {
   /** Abort the request after this many ms. Default 10_000. */
@@ -123,7 +123,7 @@ function mapJupiterPosition(raw: z.infer<typeof jupiterPositionSchema>): Positio
 export async function fetchJupiterPositions(
   wallet: string,
   options: FetchPositionsOptions = {}
-): Promise<FetchPositionsResult> {
+): Promise<FetchPositionsResult<"jupiter">> {
   const timeoutMs = options.timeoutMs ?? 10_000;
   const fetchFn = options.fetch ?? globalThis.fetch;
   if (typeof wallet !== "string" || wallet.trim() === "") {
@@ -169,6 +169,6 @@ export async function fetchJupiterPositions(
 export async function fetchPositions(
   wallet: string,
   options: FetchPositionsOptions = {}
-): Promise<FetchPositionsResult> {
+): Promise<FetchPositionsResult<"jupiter">> {
   return fetchJupiterPositions(wallet, options);
 }
