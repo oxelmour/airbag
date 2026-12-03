@@ -29,7 +29,8 @@ const PLACEHOLDER_EVENT: [u8; 9] = [
     0,
 ];
 const DEPOSIT_EVENT_TYPE: u8 = 1;
-const DEPOSIT_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 8 + 16;
+const WITHDRAW_EVENT_TYPE: u8 = 2;
+const LIQUIDITY_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 8 + 16;
 
 /// Empty event payload; discriminator 0 is reserved for the skeleton placeholder.
 #[derive(CodamaType)]
@@ -38,6 +39,15 @@ pub struct PlaceholderEvent {}
 /// Deposit event type 1; amount is in raw token units and shares are u128.
 #[derive(CodamaType)]
 pub struct DepositEvent {
+    pub vault: Address,
+    pub owner: Address,
+    pub amount: u64,
+    pub shares: u128,
+}
+
+/// Withdraw event type 2; amount is in raw token units and shares burned are u128.
+#[derive(CodamaType)]
+pub struct WithdrawEvent {
     pub vault: Address,
     pub owner: Address,
     pub amount: u64,
@@ -67,13 +77,42 @@ pub fn emit_placeholder(accounts: &[AccountView]) -> ProgramResult {
 }
 
 pub fn emit_deposit(accounts: &[AccountView], event: &DepositEvent) -> ProgramResult {
-    let mut data = [0; DEPOSIT_EVENT_LEN];
+    emit_liquidity_event(
+        accounts,
+        DEPOSIT_EVENT_TYPE,
+        &event.vault,
+        &event.owner,
+        event.amount,
+        event.shares,
+    )
+}
+
+pub fn emit_withdraw(accounts: &[AccountView], event: &WithdrawEvent) -> ProgramResult {
+    emit_liquidity_event(
+        accounts,
+        WITHDRAW_EVENT_TYPE,
+        &event.vault,
+        &event.owner,
+        event.amount,
+        event.shares,
+    )
+}
+
+fn emit_liquidity_event(
+    accounts: &[AccountView],
+    event_type: u8,
+    vault: &Address,
+    owner: &Address,
+    amount: u64,
+    shares: u128,
+) -> ProgramResult {
+    let mut data = [0; LIQUIDITY_EVENT_LEN];
     data[..8].copy_from_slice(&EVENT_IX_TAG);
-    data[8] = DEPOSIT_EVENT_TYPE;
-    data[9..41].copy_from_slice(event.vault.as_array());
-    data[41..73].copy_from_slice(event.owner.as_array());
-    data[73..81].copy_from_slice(&event.amount.to_le_bytes());
-    data[81..97].copy_from_slice(&event.shares.to_le_bytes());
+    data[8] = event_type;
+    data[9..41].copy_from_slice(vault.as_array());
+    data[41..73].copy_from_slice(owner.as_array());
+    data[73..81].copy_from_slice(&amount.to_le_bytes());
+    data[81..97].copy_from_slice(&shares.to_le_bytes());
     emit_event(accounts, &data)
 }
 
@@ -104,13 +143,13 @@ pub fn receive_event(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     if !event_authority.is_signer() {
         return Err(ProgramError::MissingRequiredSignature);
     }
-    let is_deposit = data.len() == DEPOSIT_EVENT_LEN
+    let is_liquidity = data.len() == LIQUIDITY_EVENT_LEN
         && data[..8] == EVENT_IX_TAG
-        && data[8] == DEPOSIT_EVENT_TYPE;
-    if data != PLACEHOLDER_EVENT && !is_deposit {
+        && matches!(data[8], DEPOSIT_EVENT_TYPE | WITHDRAW_EVENT_TYPE);
+    if data != PLACEHOLDER_EVENT && !is_liquidity {
         return Err(ProgramError::InvalidInstructionData);
     }
-    if is_deposit {
+    if is_liquidity {
         #[cfg(target_os = "solana")]
         {
             let fields = [&data[8..]];
