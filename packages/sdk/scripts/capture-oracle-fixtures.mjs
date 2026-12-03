@@ -25,7 +25,7 @@ const OUT_DIR = join(
   "programs",
   "airbag",
   "tests",
-  "fixtures",
+  "fixtures"
 );
 
 const ACCOUNTS = [
@@ -133,13 +133,12 @@ async function main() {
   for (const account of ACCOUNTS) {
     const value = await fetchAccount(account.address);
     const data = Buffer.from(value.data[0], "base64");
-    const reference =
-      account.oracle === "pyth" ? decodePyth(data) : decodeChainlink(data);
+    const reference = account.oracle === "pyth" ? decodePyth(data) : decodeChainlink(data);
     const price = Number(reference.price_decimal);
     const [low, high] = BANDS[account.asset];
     if (!Number.isFinite(price) || price < low || price > high) {
       throw new Error(
-        `Implausible ${account.oracle} ${account.asset} price: ${reference.price_decimal}`,
+        `Implausible ${account.oracle} ${account.asset} price: ${reference.price_decimal}`
       );
     }
     const fixture = {
