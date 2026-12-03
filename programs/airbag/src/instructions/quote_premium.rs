@@ -2,7 +2,7 @@
 
 use pinocchio::{account::AccountView, cpi::set_return_data, error::ProgramError, ProgramResult};
 
-use crate::premium::{calculate_premium, PremiumInput};
+use crate::premium::{calculate_premium, PremiumInput, MIN_WINDOW_SECS};
 
 /// Compute and return one premium from the six fixed-width quote parameters.
 pub fn quote_premium(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
@@ -19,6 +19,7 @@ pub fn quote_premium(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     let premium = calculate_premium(PremiumInput {
         spot,
         limit,
+        min_window_secs: MIN_WINDOW_SECS,
         window_secs,
         payout,
         vol_bps,

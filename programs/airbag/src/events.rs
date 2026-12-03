@@ -30,7 +30,9 @@ const PLACEHOLDER_EVENT: [u8; 9] = [
 ];
 const DEPOSIT_EVENT_TYPE: u8 = 1;
 const WITHDRAW_EVENT_TYPE: u8 = 2;
+const COVER_BOUGHT_EVENT_TYPE: u8 = 3;
 const LIQUIDITY_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 8 + 16;
+const COVER_BOUGHT_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 32 + 1 + 8 + 8 + 8 + 8 + 8;
 
 /// Empty event payload; discriminator 0 is reserved for the skeleton placeholder.
 #[derive(CodamaType)]
@@ -52,6 +54,20 @@ pub struct WithdrawEvent {
     pub owner: Address,
     pub amount: u64,
     pub shares: u128,
+}
+
+/// Cover purchase event; prices and token amounts use protocol base units.
+#[derive(CodamaType)]
+pub struct CoverBoughtEvent {
+    pub cover: Address,
+    pub owner: Address,
+    pub asset: Address,
+    pub side: u8,
+    pub limit: u64,
+    pub payout: u64,
+    pub premium: u64,
+    pub start_ts: i64,
+    pub expiry_ts: i64,
 }
 
 fn verify_event_authority(account: &AccountView) -> ProgramResult {
@@ -96,6 +112,22 @@ pub fn emit_withdraw(accounts: &[AccountView], event: &WithdrawEvent) -> Program
         event.amount,
         event.shares,
     )
+}
+
+pub fn emit_cover_bought(accounts: &[AccountView], event: &CoverBoughtEvent) -> ProgramResult {
+    let mut data = [0; COVER_BOUGHT_EVENT_LEN];
+    data[..8].copy_from_slice(&EVENT_IX_TAG);
+    data[8] = COVER_BOUGHT_EVENT_TYPE;
+    data[9..41].copy_from_slice(event.cover.as_array());
+    data[41..73].copy_from_slice(event.owner.as_array());
+    data[73..105].copy_from_slice(event.asset.as_array());
+    data[105] = event.side;
+    data[106..114].copy_from_slice(&event.limit.to_le_bytes());
+    data[114..122].copy_from_slice(&event.payout.to_le_bytes());
+    data[122..130].copy_from_slice(&event.premium.to_le_bytes());
+    data[130..138].copy_from_slice(&event.start_ts.to_le_bytes());
+    data[138..146].copy_from_slice(&event.expiry_ts.to_le_bytes());
+    emit_event(accounts, &data)
 }
 
 fn emit_liquidity_event(
@@ -146,10 +178,13 @@ pub fn receive_event(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     let is_liquidity = data.len() == LIQUIDITY_EVENT_LEN
         && data[..8] == EVENT_IX_TAG
         && matches!(data[8], DEPOSIT_EVENT_TYPE | WITHDRAW_EVENT_TYPE);
-    if data != PLACEHOLDER_EVENT && !is_liquidity {
+    let is_cover_bought = data.len() == COVER_BOUGHT_EVENT_LEN
+        && data[..8] == EVENT_IX_TAG
+        && data[8] == COVER_BOUGHT_EVENT_TYPE;
+    if data != PLACEHOLDER_EVENT && !is_liquidity && !is_cover_bought {
         return Err(ProgramError::InvalidInstructionData);
     }
-    if is_liquidity {
+    if is_liquidity || is_cover_bought {
         #[cfg(target_os = "solana")]
         {
             let fields = [&data[8..]];

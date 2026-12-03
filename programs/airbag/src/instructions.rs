@@ -3,6 +3,7 @@ use pinocchio::Address;
 
 mod admin;
 mod asset;
+mod buy_cover;
 mod deposit;
 mod initialize_config;
 mod initialize_vault;
@@ -12,6 +13,7 @@ mod withdraw;
 
 pub use admin::{pause, set_keeper, set_params, unpause};
 pub use asset::{add_asset, set_volatility};
+pub use buy_cover::buy_cover;
 pub use deposit::deposit;
 pub use initialize_config::initialize_config;
 pub use initialize_vault::initialize_vault;
@@ -149,4 +151,28 @@ pub enum AirbagInstruction {
         vol_bps: u16,
         margin_bps: u16,
     } = 14,
+
+    /// Buy a cover, pay its premium, and lock its payout amount.
+    #[codama(account(name = "buyer", signer, writable))]
+    #[codama(account(name = "config"))]
+    #[codama(account(name = "asset"))]
+    #[codama(account(name = "vault", writable))]
+    #[codama(account(name = "cover", writable))]
+    #[codama(account(name = "buyer_token_account", writable))]
+    #[codama(account(name = "vault_token_account", writable))]
+    #[codama(account(name = "pyth_account"))]
+    #[codama(account(name = "chainlink_account"))]
+    #[codama(account(name = "price_tape"))]
+    #[codama(account(name = "system_program"))]
+    #[codama(account(name = "token_program"))]
+    #[codama(account(name = "event_authority"))]
+    #[codama(account(name = "airbag_program"))]
+    BuyCover {
+        nonce: u64,
+        side: u8,
+        limit: u64,
+        window_secs: u64,
+        payout: u64,
+        max_premium: u64,
+    } = 15,
 }

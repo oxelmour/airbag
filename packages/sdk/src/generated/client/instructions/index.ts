@@ -7,6 +7,7 @@
  */
 
 export * from "./addAsset.js";
+export * from "./buyCover.js";
 export * from "./deposit.js";
 export * from "./emitEvent.js";
 export * from "./growTape.js";

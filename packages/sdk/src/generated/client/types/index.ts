@@ -6,6 +6,7 @@
  * @see https://github.com/codama-idl/codama
  */
 
+export * from "./coverBoughtEvent.js";
 export * from "./depositEvent.js";
 export * from "./placeholderEvent.js";
 export * from "./withdrawEvent.js";

@@ -2,6 +2,7 @@
 
 pub mod asset;
 pub mod config;
+pub mod cover;
 pub mod lp_position;
 pub mod price_tape;
 pub mod vault;
@@ -15,4 +16,5 @@ pub enum AccountDiscriminator {
     Vault = 3,
     LpPosition = 4,
     PriceTape = 5,
+    Cover = 6,
 }

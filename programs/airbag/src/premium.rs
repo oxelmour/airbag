@@ -3,8 +3,8 @@
 const Q64: u128 = 1_u128 << 64;
 const Q64_MASK: u128 = Q64 - 1;
 const SECONDS_PER_YEAR: u128 = 31_536_000;
-const MIN_WINDOW_SECS: u64 = 900;
-const MAX_WINDOW_SECS: u64 = 604_800;
+pub const MIN_WINDOW_SECS: u64 = 900;
+pub const MAX_WINDOW_SECS: u64 = 604_800;
 const MIN_VOL_BPS: u16 = 4_000;
 const MAX_VOL_BPS: u16 = 20_000;
 const MIN_MARGIN_BPS: u16 = 1_000;
@@ -25,6 +25,7 @@ const AS_A5_Q64: i128 = (1_061_405_429_i128 * Q64 as i128) / 1_000_000_000;
 pub struct PremiumInput {
     pub spot: u64,
     pub limit: u64,
+    pub min_window_secs: u64,
     pub window_secs: u64,
     pub payout: u64,
     pub vol_bps: u16,
@@ -36,6 +37,7 @@ pub fn calculate_premium(input: PremiumInput) -> Option<u64> {
     let PremiumInput {
         spot,
         limit,
+        min_window_secs,
         window_secs,
         payout,
         vol_bps,
@@ -43,7 +45,7 @@ pub fn calculate_premium(input: PremiumInput) -> Option<u64> {
     } = input;
     if spot == 0
         || limit == 0
-        || !(MIN_WINDOW_SECS..=MAX_WINDOW_SECS).contains(&window_secs)
+        || !(min_window_secs..=MAX_WINDOW_SECS).contains(&window_secs)
         || payout > MAX_PAYOUT
         || !(MIN_VOL_BPS..=MAX_VOL_BPS).contains(&vol_bps)
         || !(MIN_MARGIN_BPS..=MAX_MARGIN_BPS).contains(&margin_bps)
@@ -212,5 +214,33 @@ fn integer_sqrt(value: u128) -> u128 {
             return root;
         }
         root = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{calculate_premium, PremiumInput, MIN_PREMIUM};
+
+    fn demo_input(window_secs: u64) -> PremiumInput {
+        PremiumInput {
+            spot: 7_082_000_000,
+            limit: 6_900_000_000,
+            min_window_secs: 300,
+            window_secs,
+            payout: 100_000_000,
+            vol_bps: 10_000,
+            margin_bps: 2_500,
+        }
+    }
+
+    #[test]
+    fn five_minute_demo_window_prices_with_minimum_premium() {
+        let premium = calculate_premium(demo_input(300)).expect("300-second demo cover prices");
+        assert!(premium >= MIN_PREMIUM);
+    }
+
+    #[test]
+    fn demo_window_below_five_minutes_is_rejected() {
+        assert_eq!(calculate_premium(demo_input(299)), None);
     }
 }

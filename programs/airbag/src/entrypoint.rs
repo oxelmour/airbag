@@ -31,6 +31,7 @@ pub fn process_instruction(
         12 => crate::instructions::observe(accounts, payload),
         13 => crate::instructions::grow_tape(accounts, payload),
         14 => crate::instructions::quote_premium(accounts, payload),
+        15 => crate::instructions::buy_cover(accounts, payload),
         228 => receive_event(accounts, data),
         _ => Err(ProgramError::InvalidInstructionData),
     }

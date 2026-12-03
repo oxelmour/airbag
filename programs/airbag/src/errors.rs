@@ -40,6 +40,20 @@ pub enum AirbagError {
     NothingNew = 15,
     #[error("Price tape account is already initialized")]
     TapeAlreadyInitialized = 16,
+    #[error("Premium exceeds the buyer's maximum")]
+    SlippageExceeded = 17,
+    #[error("Cover window is outside the asset's allowed bounds")]
+    WindowOutOfBounds = 18,
+    #[error("Vault exposure cap would be exceeded")]
+    ExposureCapExceeded = 19,
+    #[error("Cover account is already initialized")]
+    CoverAlreadyInitialized = 20,
+    #[error("Cover purchases are paused")]
+    PurchasesPaused = 21,
+    #[error("Oracle price is stale, future-dated, or unavailable")]
+    StaleOracle = 22,
+    #[error("Limit must be at least the configured distance on the selected side")]
+    LimitTooClose = 23,
 }
 
 impl From<AirbagError> for ProgramError {
