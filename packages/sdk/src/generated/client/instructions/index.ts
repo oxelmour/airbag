@@ -7,4 +7,5 @@
  */
 
 export * from "./emitEvent.js";
+export * from "./initializeConfig.js";
 export * from "./placeholder.js";

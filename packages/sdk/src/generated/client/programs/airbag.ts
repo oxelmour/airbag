@@ -11,38 +11,68 @@ import {
   containsBytes,
   extendClient,
   getU8Encoder,
+  SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_ACCOUNT,
   SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_INSTRUCTION,
   SOLANA_ERROR__PROGRAM_CLIENTS__UNRECOGNIZED_INSTRUCTION_TYPE,
   SolanaError,
   type Address,
+  type ClientWithRpc,
   type ClientWithTransactionPlanning,
   type ClientWithTransactionSending,
   type ExtendedClient,
+  type GetAccountInfoApi,
+  type GetMultipleAccountsApi,
   type HasAddress,
   type Instruction,
   type InstructionWithData,
   type ReadonlyUint8Array,
 } from "@solana/kit";
 import {
+  addSelfFetchFunctions,
   addSelfPlanAndSendFunctions,
+  type SelfFetchFunctions,
   type SelfPlanAndSendFunctions,
 } from "@solana/kit/program-client-core";
+import { getConfigCodec, type Config, type ConfigArgs } from "../accounts/index.js";
 import {
   getEmitEventInstruction,
+  getInitializeConfigInstruction,
   getPlaceholderInstruction,
   parseEmitEventInstruction,
+  parseInitializeConfigInstruction,
   parsePlaceholderInstruction,
   type EmitEventInput,
+  type InitializeConfigInput,
   type ParsedEmitEventInstruction,
+  type ParsedInitializeConfigInstruction,
   type ParsedPlaceholderInstruction,
   type PlaceholderInput,
 } from "../instructions/index.js";
+import { findConfigPda } from "../pdas/index.js";
 
 export const AIRBAG_PROGRAM_ADDRESS =
   "DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB" as Address<"DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB">;
 
+export enum AirbagAccount {
+  Config,
+}
+
+export function identifyAirbagAccount(
+  account: { data: ReadonlyUint8Array } | ReadonlyUint8Array
+): AirbagAccount {
+  const data = "data" in account ? account.data : account;
+  if (containsBytes(data, getU8Encoder().encode(1), 0)) {
+    return AirbagAccount.Config;
+  }
+  throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_ACCOUNT, {
+    accountData: data,
+    programName: "airbag",
+  });
+}
+
 export enum AirbagInstruction {
   Placeholder,
+  InitializeConfig,
   EmitEvent,
 }
 
@@ -52,6 +82,9 @@ export function identifyAirbagInstruction(
   const data = "data" in instruction ? instruction.data : instruction;
   if (containsBytes(data, getU8Encoder().encode(0), 0)) {
     return AirbagInstruction.Placeholder;
+  }
+  if (containsBytes(data, getU8Encoder().encode(1), 0)) {
+    return AirbagInstruction.InitializeConfig;
   }
   if (containsBytes(data, getU8Encoder().encode(228), 0)) {
     return AirbagInstruction.EmitEvent;
@@ -66,6 +99,9 @@ export type ParsedAirbagInstruction<
   TProgram extends string = "DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB",
 > =
   | ({ instructionType: AirbagInstruction.Placeholder } & ParsedPlaceholderInstruction<TProgram>)
+  | ({
+      instructionType: AirbagInstruction.InitializeConfig;
+    } & ParsedInitializeConfigInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.EmitEvent } & ParsedEmitEventInstruction<TProgram>);
 
 export function parseAirbagInstruction<TProgram extends string>(
@@ -78,6 +114,13 @@ export function parseAirbagInstruction<TProgram extends string>(
       return {
         instructionType: AirbagInstruction.Placeholder,
         ...parsePlaceholderInstruction(instruction),
+      };
+    }
+    case AirbagInstruction.InitializeConfig: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.InitializeConfig,
+        ...parseInitializeConfigInstruction(instruction),
       };
     }
     case AirbagInstruction.EmitEvent: {
@@ -96,9 +139,16 @@ export function parseAirbagInstruction<TProgram extends string>(
 }
 
 export type AirbagPlugin = {
+  accounts: AirbagPluginAccounts;
   instructions: AirbagPluginInstructions;
+  pdas: AirbagPluginPdas;
+  identifyAccount: typeof identifyAirbagAccount;
   identifyInstruction: typeof identifyAirbagInstruction;
   parseInstruction: typeof parseAirbagInstruction;
+};
+
+export type AirbagPluginAccounts = {
+  config: ReturnType<typeof getConfigCodec> & SelfFetchFunctions<ConfigArgs, Config>;
 };
 
 export type AirbagPluginInstructions = {
@@ -106,13 +156,21 @@ export type AirbagPluginInstructions = {
     input: PlaceholderInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getPlaceholderInstruction> & SelfPlanAndSendFunctions;
+  initializeConfig: (
+    input: InitializeConfigInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getInitializeConfigInstruction> & SelfPlanAndSendFunctions;
   emitEvent: (
     input: EmitEventInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getEmitEventInstruction> & SelfPlanAndSendFunctions;
 };
 
-export type AirbagPluginRequirements = ClientWithTransactionPlanning & ClientWithTransactionSending;
+export type AirbagPluginPdas = { config: typeof findConfigPda };
+
+export type AirbagPluginRequirements = ClientWithRpc<GetAccountInfoApi & GetMultipleAccountsApi> &
+  ClientWithTransactionPlanning &
+  ClientWithTransactionSending;
 
 export function airbagProgram(config: { programAddress?: Address | HasAddress } = {}) {
   return <T extends AirbagPluginRequirements>(
@@ -120,11 +178,19 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
   ): ExtendedClient<T, { airbag: AirbagPlugin }> => {
     return extendClient(client, {
       airbag: <AirbagPlugin>{
+        accounts: { config: addSelfFetchFunctions(client, getConfigCodec()) },
         instructions: {
           placeholder: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
               getPlaceholderInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          initializeConfig: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getInitializeConfigInstruction(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               })
             ),
@@ -136,6 +202,11 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
               })
             ),
         },
+        pdas: {
+          config: (pdaConfig) =>
+            findConfigPda({ programAddress: pdaConfig?.programAddress ?? config.programAddress }),
+        },
+        identifyAccount: identifyAirbagAccount,
         identifyInstruction: identifyAirbagInstruction,
         parseInstruction: parseAirbagInstruction,
       },

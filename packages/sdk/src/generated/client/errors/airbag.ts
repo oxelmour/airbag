@@ -16,12 +16,15 @@ import {
 import { AIRBAG_PROGRAM_ADDRESS } from "../programs/index.js";
 
 export const AIRBAG_ERROR__INVALID_EVENT_AUTHORITY = 0x0; // 0
+export const AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED = 0x1; // 1
 
-export type AirbagError = typeof AIRBAG_ERROR__INVALID_EVENT_AUTHORITY;
+export type AirbagError =
+  typeof AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED | typeof AIRBAG_ERROR__INVALID_EVENT_AUTHORITY;
 
 let airbagErrorMessages: Record<AirbagError, string> | undefined;
 if (process.env["NODE_ENV"] !== "production") {
   airbagErrorMessages = {
+    [AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED]: `Config account is already initialized`,
     [AIRBAG_ERROR__INVALID_EVENT_AUTHORITY]: `Event authority PDA is invalid`,
   };
 }

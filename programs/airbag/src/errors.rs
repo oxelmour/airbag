@@ -8,6 +8,8 @@ use thiserror::Error;
 pub enum AirbagError {
     #[error("Event authority PDA is invalid")]
     InvalidEventAuthority = 0,
+    #[error("Config account is already initialized")]
+    ConfigAlreadyInitialized = 1,
 }
 
 impl From<AirbagError> for ProgramError {

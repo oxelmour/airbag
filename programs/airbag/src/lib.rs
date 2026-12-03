@@ -4,6 +4,7 @@
 pub mod errors;
 pub mod events;
 pub mod instructions;
+pub mod state;
 
 #[cfg(not(feature = "no-entrypoint"))]
 mod entrypoint;

@@ -1,12 +1,21 @@
 # Airbag program
 
 Pinocchio on-chain skeleton for Airbag, wick insurance for Solana perp traders.
-There are no insurance operations or persistent accounts yet. Instruction `0`
-is a stateless placeholder that emits an empty `PlaceholderEvent` via authenticated
+`initialize_config` creates the `config` PDA with protocol authorities and bounded
+defaults. Insurance operations are not implemented yet. Instruction `0` remains a
+stateless placeholder that emits an empty `PlaceholderEvent` via authenticated
 self-CPI; `228` is the internal event receiver. Ordinary instructions use a one-byte
 discriminator. Event CPI retains the template's eight-byte Anchor-compatible
 prefix plus one-byte event type. The event authority PDA must sign the self-CPI.
 `AirbagError::InvalidEventAuthority` maps to custom error code `0`.
+
+Airbag-owned accounts use a shared one-byte type discriminator at byte offset 0;
+`AccountDiscriminator` assigns each account type a unique value. Config uses value
+`1`, followed by its fixed-width fields in declaration order, little-endian for
+integers, and without Rust alignment padding. Its protocol defaults are 25% premium
+margin, 25% exposure cap, 40–200% volatility, 120-second staleness and activation
+delay, 1% minimum distance, 0.10 aUSDC minimum premium, 1,000 aUSDC maximum payout,
+15-minute to 7-day windows, and a 5-minute demo window.
 
 The program will remain upgradeable during the hackathon. This skeleton has not
 been deployed and holds no funds.
