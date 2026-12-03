@@ -16,6 +16,7 @@ export * from "./initTape.js";
 export * from "./observe.js";
 export * from "./pause.js";
 export * from "./placeholder.js";
+export * from "./quotePremium.js";
 export * from "./setKeeper.js";
 export * from "./setParams.js";
 export * from "./setVolatility.js";

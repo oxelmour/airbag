@@ -1,4 +1,4 @@
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use litesvm::LiteSVM;
 use solana_sdk::{
     account::Account,
@@ -16,9 +16,11 @@ const MINT_DATA_LEN: usize = 82;
 const TOKEN_ACCOUNT_DATA_LEN: usize = 165;
 
 /// Captures the observable result of sending one LiteSVM transaction.
+#[allow(dead_code)]
 pub struct TransactionOutcome {
     pub logs: Vec<String>,
     pub inner_instruction_data: Vec<Vec<u8>>,
+    pub return_data: Vec<u8>,
     pub error_code: Option<u32>,
     pub transaction_error: Option<TransactionError>,
     pub compute_units_consumed: u64,
@@ -231,6 +233,7 @@ pub fn send_transaction(
             .flatten()
             .map(|inner| inner.instruction.data)
             .collect(),
+        return_data: metadata.return_data.data,
         error_code,
         transaction_error,
         compute_units_consumed: metadata.compute_units_consumed,
