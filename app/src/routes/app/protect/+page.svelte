@@ -1,69 +1,233 @@
 <script lang="ts">
-  import { AIRBAG_PROGRAM_ADDRESS } from "@airbag/sdk";
+  import { onMount } from "svelte";
+  import type { PositionSide } from "@airbag/sdk";
   import { Button } from "$lib/components/ui/button";
   import { Card } from "$lib/components/ui/card";
-  import { Meter } from "$lib/components/ui/meter";
+  import { Chip } from "$lib/components/ui/chip";
+  import { Input } from "$lib/components/ui/input";
+  import { KeyValue } from "$lib/components/ui/key-value";
+  import { PixelIcon } from "$lib/components/ui/pixel-icon";
   import { Segmented } from "$lib/components/ui/segmented";
+  import { Separator } from "$lib/components/ui/separator";
+  import { Slider } from "$lib/components/ui/slider";
   import { Tag } from "$lib/components/ui/tag";
+  import * as Alert from "$lib/components/ui/alert";
+  import * as Select from "$lib/components/ui/select";
+  import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "$lib/components/ui/table";
+  import PriceChart from "$lib/protect/PriceChart.svelte";
+  import { MARKETS, freshPrice, pollMarket, type Market, type MarketSnapshot } from "$lib/protect/market";
+  import { DEFAULT_PARAMETERS, WINDOWS, manualPosition, money, previewProtection, usd } from "$lib/protect/quote";
 
-  let window = $state("1H");
-  let side = $state("long");
+  let asset = $state<Market>("SOL");
+  let side = $state<PositionSide>("long");
+  let entry = $state<number | undefined>(150);
+  let leverage = $state<number | undefined>(10);
+  let margin = $state<number | undefined>(100);
+  let limitOverride = $state<number | undefined>();
+  let windowSecs = $state("86400");
+  let payoutPercent = $state(60);
+  let snapshot = $state.raw<MarketSnapshot | null>(null);
+  let pollingError = $state("");
+  let history = $state.raw<{ time: number; price: number }[]>([]);
+  let now = $state(0);
+
+  const position = $derived(manualPosition(entry, leverage, side));
+  const limit = $derived(limitOverride ?? position?.limit);
+  const isDemo = $derived(asset === "DEMO-SOL");
+  const parameters = $derived(snapshot?.parameters ?? DEFAULT_PARAMETERS);
+  const selectedPrice = $derived(freshPrice(snapshot?.prices ?? [], now, parameters.maxStalenessSecs));
+  const current = $derived(selectedPrice ? Number(selectedPrice.value) / 1e8 : undefined);
+  const payoutMax = $derived(Math.max(0, Math.min(margin ?? 0, Number(parameters.maxPayout) / 1e6, 1_000)));
+  const payout = $derived(Math.round(payoutMax * payoutPercent / 100 * 1e6) / 1e6);
+  const selectedWindow = $derived(isDemo ? "300" : windowSecs);
+  const preview = $derived(previewProtection({
+    spot: selectedPrice?.value,
+    limit,
+    side,
+    windowSecs: Number(selectedWindow),
+    payout,
+    margin,
+    isDemo,
+    parameters,
+    capacity: snapshot?.capacity ? {
+      vaultValue: snapshot.capacity.vaultValue,
+      locked: snapshot.capacity.locked,
+      assetSideLocked: snapshot.capacity.lockedBySide[side === "long" ? 0 : 1],
+    } : undefined,
+  }));
+  const expiry = $derived(now ? new Date((now + parameters.activationDelaySecs + Number(selectedWindow)) * 1_000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", hour12: false }) : "—");
+  const premium = $derived(preview.quote ? `${money(preview.quote.premium)} aUSDC` : "—");
+
+  function changeAsset(value: string) {
+    if (!(value in MARKETS)) return;
+    asset = value as Market;
+    entry = MARKETS[asset].entry;
+    limitOverride = undefined;
+    snapshot = null;
+    pollingError = "";
+    history = [];
+  }
+
+  $effect(() => {
+    return pollMarket({
+      market: asset,
+      visibility: document,
+      onUpdate: (value) => {
+        snapshot = value;
+        pollingError = "";
+        const price = freshPrice(value.prices, Math.floor(Date.now() / 1_000), value.parameters.maxStalenessSecs);
+        if (price && history.at(-1)?.time !== price.publishTime) {
+          history = [...history, { time: price.publishTime, price: Number(price.value) / 1e8 }].slice(-720);
+        }
+      },
+      onError: (message) => (pollingError = message),
+    });
+  });
+
+  onMount(() => {
+    now = Math.floor(Date.now() / 1_000);
+    const timer = setInterval(() => (now = Math.floor(Date.now() / 1_000)), 1_000);
+    return () => clearInterval(timer);
+  });
+
+  function age(published: number) {
+    const seconds = now - published;
+    return seconds < 0 ? "future-dated · invalid" : `${seconds}s ago${seconds > parameters.maxStalenessSecs ? " · stale" : ""}`;
+  }
 </script>
 
-<section class="py-8">
-  <Tag>Protect</Tag>
-  <h1 class="headline-rule mt-4 text-3xl font-bold md:text-4xl">Protect a position</h1>
-  <p class="mt-4 max-w-xl text-muted">
-    Pick a market, a limit and a window. Airbag quotes the premium on-chain; buying
-    a cover is a later ticket. This page is a scaffold.
-  </p>
-  <a
-    class="mt-3 inline-flex text-sm underline"
-    href={`https://explorer.solana.com/address/${AIRBAG_PROGRAM_ADDRESS}?cluster=devnet`}
-    target="_blank"
-    rel="noreferrer"
-  >
-    View Airbag program on Devnet
-  </a>
+<svelte:head>
+  <title>Protect a position — Airbag</title>
+  <meta name="description" content="Enter a perp position, set a protection limit and preview the exact Airbag premium on Solana devnet." />
+</svelte:head>
+
+<section class="flex flex-col gap-8 pt-8 pb-10 lg:pt-10">
+  <header class="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
+    <div>
+      <Tag>Protect a position</Tag>
+      <h1 class="mt-4 text-4xl leading-[1.1] tracking-tight lg:text-5xl">Pick a limit.<br />See the price.</h1>
+    </div>
+    <p class="max-w-[420px] text-base leading-relaxed text-muted">Enter a position. Drag the limit on the chart and watch the premium change before you pay.</p>
+  </header>
+
+  <div class="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
+    <div class="flex min-w-0 flex-col gap-5">
+      <Card>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="font-mono text-xs uppercase">Enter manually</h2>
+          <span class="text-xs text-muted">No perp position needed</span>
+        </div>
+        <fieldset class="mt-5 grid min-w-0 grid-cols-2 gap-4 sm:grid-cols-3">
+          <legend class="sr-only">Manual isolated position</legend>
+          <div class="flex min-w-0 flex-col gap-2">
+            <label for="asset" class="text-eyebrow">Asset</label>
+            <Select.Root type="single" value={asset} onValueChange={changeAsset}>
+              <Select.Trigger id="asset" class="w-full"><Select.Value /></Select.Trigger>
+              <Select.Content><Select.Group>
+                {#each Object.keys(MARKETS) as market (market)}<Select.Item value={market}>{market}</Select.Item>{/each}
+              </Select.Group></Select.Content>
+            </Select.Root>
+          </div>
+          <div class="flex min-w-0 flex-col gap-2">
+            <label for="entry" class="text-eyebrow">Entry price · USD</label>
+            <Input id="entry" type="number" min="0.00000001" step="0.01" bind:value={entry} oninput={() => (limitOverride = undefined)} aria-invalid={!entry || entry <= 0} />
+          </div>
+          <div class="flex min-w-0 flex-col gap-2">
+            <label for="leverage" class="text-eyebrow">Leverage · ×</label>
+            <Input id="leverage" type="number" min="1.01" step="1" bind:value={leverage} oninput={() => (limitOverride = undefined)} aria-invalid={!leverage || leverage <= 1} />
+          </div>
+          <div class="flex min-w-0 flex-col gap-2">
+            <label for="margin" class="text-eyebrow">Margin · aUSDC</label>
+            <Input id="margin" type="number" min="0.01" step="0.01" bind:value={margin} aria-invalid={!margin || margin <= 0} />
+          </div>
+          <div class="col-span-2 sm:col-span-2">
+            <Segmented label="Side" value={side} options={[{ value: "long", label: "Long" }, { value: "short", label: "Short" }]} onselect={(value) => { side = value as PositionSide; limitOverride = undefined; }} />
+          </div>
+        </fieldset>
+        {#if !position}<p class="mt-3 text-sm text-danger" role="alert">Enter a positive entry price and leverage greater than 1×.</p>{/if}
+        <Separator class="my-5" />
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3"><PixelIcon hue="#ffbe4d" /><div><h3 class="text-lg">{asset} · {side.toUpperCase()} {leverage ?? "—"}×</h3><p class="text-eyebrow">Manual · isolated</p></div></div>
+          <div class="text-right"><p class="text-eyebrow">Approx. liquidation</p><p class="font-mono text-lg">{usd(position?.liquidation)}</p></div>
+        </div>
+        <p class="mt-4 text-xs leading-relaxed text-muted">Approximation: entry × (1 {side === "long" ? "−" : "+"} 1 / leverage). Excludes maintenance margin and fees. Size: {usd((margin ?? 0) * (leverage ?? 0))}. Default limit is 0.5% toward the current price from liquidation.</p>
+      </Card>
+
+      <section class="min-w-0 border border-border" aria-label="Live price chart">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
+          <p class="font-mono text-sm">{asset} <span class="ml-2 text-lg">{usd(current)}</span></p>
+          <Chip variant={selectedPrice ? "success" : "default"}>{selectedPrice ? `${selectedPrice.source} · ${age(selectedPrice.publishTime)}` : "No fresh price"}</Chip>
+        </div>
+        <PriceChart {history} {current} liquidation={position?.liquidation} {limit} onlimit={(value) => (limitOverride = value)} />
+        <div class="flex flex-wrap gap-x-5 gap-y-1 border-t border-border px-4 py-3 font-mono text-[10px] text-muted">
+          {#each (isDemo ? ["Demo tape"] : ["Pyth", "Chainlink"]) as source (source)}
+            {@const price = snapshot?.prices.find((p) => p.source === source)}
+            <span>{source.toUpperCase()} {price ? age(price.publishTime) : "unavailable"}</span>
+          {/each}
+          <span>5S POLLING · SESSION HISTORY</span>
+        </div>
+      </section>
+
+      <div class="flex flex-col gap-5">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div class="flex min-w-0 flex-col gap-2">
+            <label for="limit" class="text-eyebrow">Limit · USD</label>
+            <Input id="limit" type="number" min="0.00000001" step="0.01" value={limit} oninput={(event) => (limitOverride = event.currentTarget.value === "" ? 0 : Number(event.currentTarget.value))} aria-invalid={preview.errors.some((e) => e.code.includes("Limit"))} aria-describedby="limit-help" />
+          </div>
+          <p id="limit-help" class="text-xs text-muted">↕ Drag the gold line or type a limit.<br />Arrow keys adjust by $0.01; Shift by $1.</p>
+        </div>
+        <div class="window-options min-w-0">
+          <Segmented label="Window" value={selectedWindow} options={isDemo ? [{ value: "300", label: "5M · DEMO" }] : WINDOWS} onselect={(value) => (windowSecs = value)} />
+        </div>
+        <div class="border-t border-border pt-5">
+          <div class="mb-5 flex items-center justify-between gap-3"><label for="payout" class="text-eyebrow">Payout if touched</label><output for="payout" class="font-mono text-sm">{money(BigInt(Math.round(payout * 1e6)))} aUSDC</output></div>
+          <Slider id="payout" type="single" min={0} max={100} step={1} bind:value={payoutPercent} aria-label="Payout percentage" aria-valuetext={`${payoutPercent}% of available margin, ${payout} aUSDC`} />
+          <div class="mt-3 flex justify-between gap-2 font-mono text-[10px] text-muted"><span>0</span><span>{margin ? Math.round(payout / margin * 100) : 0}% OF MARGIN</span><span>MAX {money(BigInt(Math.round(payoutMax * 1e6)))}</span></div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="flex min-w-0 flex-col gap-4" aria-label="Protection quote">
+      <section class="border border-foreground" aria-labelledby="quote-heading">
+        <div class="flex items-center justify-between gap-3 border-b border-border p-[18px]"><h2 id="quote-heading" class="font-mono text-xs">{asset} · {side.toUpperCase()} {leverage ?? "—"}× · MANUAL</h2><Tag variant="light">Quote</Tag></div>
+        <div class="flex items-center justify-between gap-3 p-[18px]"><span class="text-eyebrow">Distance to limit</span><span class="font-mono text-2xl">{preview.distance === undefined ? "—" : `${side === "long" ? "−" : "+"}${(preview.distance / 100).toFixed(2)}%`}</span></div>
+        <div class="px-[18px]">
+          <KeyValue label="Limit">{usd(limit)}</KeyValue>
+          <KeyValue label="Starts">in {parameters.activationDelaySecs / 60} min</KeyValue>
+          <KeyValue label="Expires">{expiry} UTC</KeyValue>
+          <KeyValue label="Premium margin">{parameters.marginBps / 100}% to LPs</KeyValue>
+          <KeyValue label="Protocol fee">0%</KeyValue>
+          <Separator class="my-2" />
+          <div class="flex items-baseline justify-between gap-2 py-3"><span>Premium</span><output data-testid="premium" class="font-mono text-xl" aria-live="polite">{premium}</output></div>
+        </div>
+        <div class="flex flex-col gap-3 p-[18px]">
+          <Button variant="gold" disabled class="w-full md:w-full">Buy Airbag · {premium}</Button>
+          <p class="text-xs leading-relaxed text-muted">Pays {money(BigInt(Math.round(payout * 1e6)))} aUSDC if {asset} touches {usd(limit)} during the {isDemo ? "5M" : WINDOWS.find((w) => w.value === selectedWindow)?.label} active window.</p>
+          <p class="text-xs text-muted">Buying lands in the next ticket (#40).</p>
+        </div>
+      </section>
+
+      {#if preview.errors.length}
+        <Alert.Root><Alert.Title>Check your cover</Alert.Title><Alert.Description><ul class="flex list-disc flex-col gap-2 pl-4">{#each preview.errors as error (error.code)}<li data-error={error.code}>{error.message}</li>{/each}</ul></Alert.Description></Alert.Root>
+      {/if}
+      {#if pollingError}<p role="status" class="text-xs text-muted">{pollingError}</p>{/if}
+
+      <section class="border border-border" aria-label="Outcome table">
+        <h2 class="border-b border-border p-4 font-mono text-xs">WHAT IT MEANS FOR YOU</h2>
+        <Table><TableHeader><TableRow><TableHead>OUTCOME</TableHead><TableHead class="text-right">NET aUSDC</TableHead></TableRow></TableHeader><TableBody>
+          <TableRow><TableCell>No touch · {asset} stays {side === "long" ? "above" : "below"} {usd(limit)}</TableCell><TableCell class="text-right font-mono">{preview.quote ? `−${money(preview.quote.premium)}` : "—"}</TableCell></TableRow>
+          <TableRow><TableCell>Touch · payout − premium</TableCell><TableCell class="text-right font-mono">{preview.quote ? money(BigInt(Math.round(payout * 1e6)) - preview.quote.premium) : "—"}</TableCell></TableRow>
+        </TableBody></Table>
+      </section>
+
+      <div class="border-t border-border pt-4"><h2 class="text-eyebrow">Liquidates on</h2><p class="mt-2 text-sm leading-relaxed text-muted">Your exchange’s own oracle and margin rules. Airbag triggers on {isDemo ? "the controlled DEMO-SOL tape" : "Pyth or Chainlink"}, so the exchange can liquidate you without a payout. The limit starts 0.5% inside your approximate liquidation price to lower that risk.</p></div>
+      <p class="font-mono text-[10px] leading-relaxed text-muted">VOLATILITY {parameters.volBps / 100}% · {snapshot?.volatilityOnChain ? "ON-CHAIN ASSET" : "DEFAULT (40% INITIAL VOLATILITY)"}<br />MARGIN {parameters.marginBps / 100}% · {snapshot?.configOnChain ? "ON-CHAIN CONFIG" : "DOCUMENTED DEFAULT"}<br />{snapshot?.capacity ? "VAULT CAPACITY CHECKED" : "VAULT CAPACITY UNAVAILABLE · RECHECK BEFORE BUYING"}<br />Minimum premium 0.10 aUSDC · Devnet test funds only</p>
+    </aside>
+  </div>
 </section>
 
-<div class="grid gap-4 md:grid-cols-2">
-  <Card title="Quote" description="Premium preview (static in this scaffold).">
-    <Segmented
-      label="Window"
-      options={[
-        { value: "15M", label: "15M" },
-        { value: "1H", label: "1H" },
-        { value: "4H", label: "4H" },
-        { value: "24H", label: "24H" },
-        { value: "3D", label: "3D" },
-        { value: "7D", label: "7D" },
-      ]}
-      value={window}
-      onselect={(v) => (window = v)}
-    />
-    <div class="mt-4">
-      <Segmented
-        label="Side"
-        options={[
-          { value: "long", label: "Long" },
-          { value: "short", label: "Short" },
-        ]}
-        value={side}
-        onselect={(v) => (side = v)}
-      />
-    </div>
-    <div class="mt-4">
-      <Meter label="Distance to limit" value={0.35} startLabel="$150.00" endLabel="$142.50" />
-    </div>
-    <div class="mt-6">
-      <Button variant="primary">Buy cover — coming soon</Button>
-    </div>
-  </Card>
-  <Card title="Your positions" description="Import from Jupiter, Pacifica and Phoenix.">
-    <p class="text-sm text-muted">
-      Position import lands in a later ticket. Paste a wallet or enter a position by
-      hand to see it here.
-    </p>
-  </Card>
-</div>
+<style>
+  .window-options :global([role="group"]) { flex-wrap: wrap; }
+  .window-options :global(button) { padding-inline: 14px; }
+  @media (max-width: 420px) { .window-options :global(button) { padding-inline: 12px; } }
+</style>
