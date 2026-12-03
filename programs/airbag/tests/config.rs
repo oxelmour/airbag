@@ -214,3 +214,70 @@ fn read_u64(data: &[u8], offset: &mut usize) -> u64 {
     *offset += 8;
     value
 }
+
+#[test]
+fn initialize_config_checks_writable_targets_owner_empty_data_and_system_program() {
+    let mut svm = create_test_svm();
+    let payer = create_funded_payer(&mut svm);
+    let authority = create_funded_payer(&mut svm);
+    let config = config_pda().0;
+    let valid = initialize_config_instruction(
+        authority.pubkey(),
+        config,
+        Pubkey::new_unique(),
+        Pubkey::new_unique(),
+        Pubkey::new_unique(),
+        true,
+    );
+    for index in [0, 1] {
+        let mut ix = valid.clone();
+        ix.accounts[index].is_writable = false;
+        let result = send_transaction(&mut svm, &payer, &[ix], &[&authority]);
+        assert_eq!(
+            result.transaction_error,
+            Some(TransactionError::InstructionError(
+                0,
+                InstructionError::InvalidAccountData
+            )),
+            "{:?}",
+            result.logs
+        );
+    }
+    for (owner, data, error) in [
+        (airbag::ID, vec![3; 165], InstructionError::Custom(1)),
+        (
+            Pubkey::default(),
+            vec![0; 165],
+            InstructionError::InvalidAccountData,
+        ),
+    ] {
+        let account = solana_sdk::account::Account {
+            lamports: 10_000_000,
+            owner,
+            data,
+            executable: false,
+            rent_epoch: 0,
+        };
+        svm.set_account(config, account.clone()).unwrap();
+        let result = send_transaction(&mut svm, &payer, &[valid.clone()], &[&authority]);
+        assert_eq!(
+            result.transaction_error,
+            Some(TransactionError::InstructionError(0, error)),
+            "{:?}",
+            result.logs
+        );
+        assert_eq!(svm.get_account(&config), Some(account));
+    }
+    let mut ix = valid;
+    ix.accounts[2].pubkey = airbag::ID;
+    let result = send_transaction(&mut svm, &payer, &[ix], &[&authority]);
+    assert_eq!(
+        result.transaction_error,
+        Some(TransactionError::InstructionError(
+            0,
+            InstructionError::IncorrectProgramId
+        )),
+        "{:?}",
+        result.logs
+    );
+}

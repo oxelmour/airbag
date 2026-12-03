@@ -406,3 +406,46 @@ fn demo_rejects_wrong_asset_vault_tape_and_cover_relationships() {
         f.svm.set_account(address, original).unwrap();
     }
 }
+
+#[test]
+fn demo_instructions_reject_timestamp_overflow_and_older_demo_prices() {
+    for tag in [18, 19] {
+        let mut f = demo_fixture(0);
+        set_clock_timestamp(&mut f.svm, TEST_TS + 140);
+        let valid = if tag == 18 {
+            set_price_instruction(&f, 15_100_000_000)
+        } else {
+            wick_instruction(&f)
+        };
+        let original = f.svm.get_account(&f.tape).unwrap();
+        let mut changed = original.clone();
+        changed.data[14..18].copy_from_slice(&u32::try_from(TEST_TS + 141).unwrap().to_le_bytes());
+        f.svm.set_account(f.tape, changed).unwrap();
+        assert_failure(&mut f, valid.clone(), InstructionError::Custom(15));
+        f.svm.set_account(f.tape, original).unwrap();
+        set_clock_timestamp(&mut f.svm, i64::from(u32::MAX) + 1);
+        assert_failure(&mut f, valid, InstructionError::InvalidInstructionData);
+    }
+}
+
+#[test]
+fn pause_allows_demo_price_updates_and_wick_simulation() {
+    let mut f = demo_fixture(0);
+    let pause = Instruction {
+        program_id: airbag::ID,
+        accounts: vec![
+            AccountMeta::new_readonly(f.admin.pubkey(), true),
+            AccountMeta::new(f.config, false),
+        ],
+        data: vec![3],
+    };
+    let result = send_transaction(&mut f.svm, &f.payer, &[pause], &[&f.admin]);
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    set_clock_timestamp(&mut f.svm, TEST_TS + 140);
+    let price = set_price_instruction(&f, 15_100_000_000);
+    let result = send_transaction(&mut f.svm, &f.payer, &[price], &[&f.keeper]);
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    let wick = wick_instruction(&f);
+    let result = send_transaction(&mut f.svm, &f.payer, &[wick], &[]);
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+}

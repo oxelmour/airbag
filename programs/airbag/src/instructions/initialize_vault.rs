@@ -52,6 +52,7 @@ pub fn initialize_vault(accounts: &[AccountView], data: &[u8]) -> ProgramResult 
         return Err(ProgramError::InvalidSeeds);
     }
     let config = Config::read_from(&config_account.try_borrow()?)?;
+    super::deposit::validate_pda(config_account, &[CONFIG_SEED, &[config.bump]])?;
     if admin.address() != &config.admin {
         return Err(AirbagError::UnauthorizedAdmin.into());
     }

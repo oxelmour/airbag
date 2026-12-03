@@ -1,21 +1,24 @@
 //! Price tape initialization and keeper observations.
 
 use const_crypto::ed25519;
-use pinocchio::{ProgramResult, account::AccountView, error::ProgramError};
+use pinocchio::{account::AccountView, error::ProgramError, ProgramResult};
 
 #[cfg(target_os = "solana")]
 use pinocchio::Address;
 
 use crate::{
     errors::AirbagError,
-    instructions::initialize_vault::{SYSTEM_PROGRAM_ID, create_account_with_initial_space},
-    oracle::{Price, PriceSource, parse_chainlink_price, parse_pyth_price},
+    instructions::{
+        deposit::validate_pda,
+        initialize_vault::{create_account_with_initial_space, SYSTEM_PROGRAM_ID},
+    },
+    oracle::{parse_chainlink_price, parse_pyth_price, Price, PriceSource},
     state::{
-        asset::{ASSET_SEED, Asset, DEMO_KIND, ORACLE_KIND},
-        config::{CONFIG_SEED, Config},
+        asset::{Asset, ASSET_SEED, DEMO_KIND, ORACLE_KIND},
+        config::{Config, CONFIG_SEED},
         price_tape::{
-            PRICE_TAPE_DISCRIMINATOR, PRICE_TAPE_HEADER_LEN, PRICE_TAPE_SEED, PriceTape,
-            PriceTapeEntry, SOURCE_CHAINLINK, SOURCE_DEMO, SOURCE_PYTH,
+            PriceTape, PriceTapeEntry, PRICE_TAPE_DISCRIMINATOR, PRICE_TAPE_SEED, SOURCE_CHAINLINK,
+            SOURCE_DEMO, SOURCE_PYTH,
         },
     },
 };
@@ -37,14 +40,7 @@ pub fn init_tape(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     if !data.is_empty() {
         return Err(ProgramError::InvalidInstructionData);
     }
-    let [
-        admin,
-        config_account,
-        asset_account,
-        tape_account,
-        system_program,
-    ] = accounts
-    else {
+    let [admin, config_account, asset_account, tape_account, system_program] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     if !admin.is_signer() {
@@ -119,6 +115,9 @@ pub fn grow_tape(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     if !admin.is_signer() {
         return Err(ProgramError::MissingRequiredSignature);
     }
+    if !tape_account.is_writable() {
+        return Err(ProgramError::InvalidAccountData);
+    }
     let config = load_config(config_account)?;
     if admin.address() != &config.admin {
         return Err(AirbagError::UnauthorizedAdmin.into());
@@ -132,7 +131,8 @@ pub fn grow_tape(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
         return Err(ProgramError::InvalidSeeds);
     }
     let current = tape_account.data_len();
-    if current < PRICE_TAPE_HEADER_LEN {
+    let tape = PriceTape::read_header(&tape_account.try_borrow()?)?;
+    if tape.asset_id != asset.asset_id {
         return Err(ProgramError::InvalidAccountData);
     }
     if current >= PriceTape::LEN {
@@ -255,14 +255,21 @@ fn load_config(config_account: &AccountView) -> Result<Config, ProgramError> {
     {
         return Err(ProgramError::InvalidAccountOwner);
     }
-    Config::read_from(&config_account.try_borrow()?)
+    let config = Config::read_from(&config_account.try_borrow()?)?;
+    super::deposit::validate_pda(config_account, &[CONFIG_SEED, &[config.bump]])?;
+    Ok(config)
 }
 
 fn load_asset(asset_account: &AccountView) -> Result<Asset, ProgramError> {
     if !asset_account.owned_by(&crate::ID) {
         return Err(ProgramError::InvalidAccountOwner);
     }
-    Asset::read_from(&asset_account.try_borrow()?)
+    let asset = Asset::read_from(&asset_account.try_borrow()?)?;
+    validate_pda(
+        asset_account,
+        &[ASSET_SEED, &[asset.asset_id], &[asset.bump]],
+    )?;
+    Ok(asset)
 }
 
 #[cfg(target_os = "solana")]

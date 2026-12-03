@@ -607,6 +607,20 @@ fn external_callers_cannot_forge_a_withdraw_event() {
     );
 }
 
+#[test]
+fn full_withdraw_rejects_rent_destination_overflow_atomically() {
+    assert_invalid(
+        |fixture, instruction| {
+            instruction.data[1..].copy_from_slice(&u128::from(HUNDRED_AUSDC).to_le_bytes());
+            let owner = fixture.owner.pubkey();
+            let mut account = fixture.svm.get_account(&owner).unwrap();
+            account.lamports = u64::MAX;
+            fixture.svm.set_account(owner, account).unwrap();
+        },
+        InstructionError::ArithmeticOverflow,
+    );
+}
+
 fn assert_invalid(mutate: impl FnOnce(&mut Fixture, &mut Instruction), expected: InstructionError) {
     let mut fixture = Fixture::new(0);
     let mut instruction = fixture.withdraw_instruction(50_000_000);
