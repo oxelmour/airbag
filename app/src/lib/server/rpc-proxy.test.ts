@@ -1,0 +1,89 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { AIRBAG_PROGRAM_ADDRESS } from "@airbag/sdk";
+
+import { handleRpcProxy, validateRpcRequest } from "./rpc-proxy.js";
+import { createRpcRateLimiter } from "./rpc-rate-limit.js";
+
+describe("RPC proxy request validation", () => {
+  it("rejects non-whitelisted methods", () => {
+    expect(() =>
+      validateRpcRequest({ jsonrpc: "2.0", id: 1, method: "requestAirdrop", params: [] })
+    ).toThrow("JSON-RPC method is not allowed");
+  });
+
+  it("rejects getProgramAccounts for any other program", () => {
+    expect(() =>
+      validateRpcRequest({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getProgramAccounts",
+        params: ["11111111111111111111111111111111"],
+      })
+    ).toThrow("getProgramAccounts is limited to the Airbag program");
+  });
+
+  it("allows getProgramAccounts for the Airbag program", () => {
+    expect(() =>
+      validateRpcRequest({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getProgramAccounts",
+        params: [AIRBAG_PROGRAM_ADDRESS],
+      })
+    ).not.toThrow();
+  });
+
+  it("rejects batches over ten calls", () => {
+    const batch = Array.from({ length: 11 }, (_, id) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "getSlot",
+    }));
+
+    expect(() => validateRpcRequest(batch)).toThrow("at most 10 calls");
+  });
+});
+
+describe("RPC rate limiter", () => {
+  it("counts requests per IP and reports the retry delay after the limit", async () => {
+    const counts = new Map<string, number>();
+    const redis = {
+      eval: vi.fn(async (_script: string, keys: string[], _args: (string | number)[]) => {
+        const count = (counts.get(keys[0]) ?? 0) + 1;
+        counts.set(keys[0], count);
+        return [count, 8_500];
+      }),
+    };
+    const limiter = createRpcRateLimiter(redis, { limit: 2, windowMs: 10_000 });
+
+    expect(await limiter.limit("192.0.2.1")).toEqual({ allowed: true });
+    expect(await limiter.limit("192.0.2.1")).toEqual({ allowed: true });
+    expect(await limiter.limit("192.0.2.1")).toEqual({
+      allowed: false,
+      retryAfterSeconds: 9,
+    });
+    expect(await limiter.limit("192.0.2.2")).toEqual({ allowed: true });
+    expect(redis.eval).toHaveBeenCalledTimes(4);
+  });
+
+  it("returns HTTP 429 with Retry-After when the IP exceeds its limit", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const response = await handleRpcProxy({
+      request: new Request("http://localhost/api/rpc", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot" }),
+      }),
+      rpcUrl: "https://rpc.invalid",
+      clientIp: "192.0.2.1",
+      rateLimiter: { limit: async () => ({ allowed: false, retryAfterSeconds: 7 }) },
+      development: true,
+      fetcher,
+    });
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("7");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
