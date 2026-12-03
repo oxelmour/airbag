@@ -1,0 +1,4 @@
+{
+  "_fixture": "Recorded response shape built from the Phoenix market field documented for T33; synthetic metadata, not fetched live (offline VM). Assumption: baseLotsDecimals is a top-level integer in the response.",
+  "baseLotsDecimals": 3
+}
