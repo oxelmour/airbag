@@ -15,6 +15,8 @@ import {
   fetchEncodedAccounts,
   getAddressDecoder,
   getAddressEncoder,
+  getBooleanDecoder,
+  getBooleanEncoder,
   getI64Decoder,
   getI64Encoder,
   getStructDecoder,
@@ -60,6 +62,7 @@ export type Cover = {
   startTs: bigint;
   expiryTs: bigint;
   state: number;
+  demoWickSimulated: boolean;
   bump: number;
 };
 
@@ -75,6 +78,7 @@ export type CoverArgs = {
   startTs: number | bigint;
   expiryTs: number | bigint;
   state: number;
+  demoWickSimulated: boolean;
   bump: number;
 };
 
@@ -93,6 +97,7 @@ export function getCoverEncoder(): FixedSizeEncoder<CoverArgs> {
       ["startTs", getI64Encoder()],
       ["expiryTs", getI64Encoder()],
       ["state", getU8Encoder()],
+      ["demoWickSimulated", getBooleanEncoder()],
       ["bump", getU8Encoder()],
     ]),
     (value) => ({ ...value, discriminator: value.discriminator ?? COVER_DISCRIMINATOR })
@@ -113,6 +118,7 @@ export function getCoverDecoder(): FixedSizeDecoder<Cover> {
     ["startTs", getI64Decoder()],
     ["expiryTs", getI64Decoder()],
     ["state", getU8Decoder()],
+    ["demoWickSimulated", getBooleanDecoder()],
     ["bump", getU8Decoder()],
   ]);
 }

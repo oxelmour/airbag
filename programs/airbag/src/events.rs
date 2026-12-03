@@ -33,6 +33,9 @@ const WITHDRAW_EVENT_TYPE: u8 = 2;
 const COVER_BOUGHT_EVENT_TYPE: u8 = 3;
 const COVER_TRIGGERED_EVENT_TYPE: u8 = 4;
 const COVER_EXPIRED_EVENT_TYPE: u8 = 5;
+const DEMO_PRICE_SET_EVENT_TYPE: u8 = 6;
+const DEMO_WICK_SIMULATED_EVENT_TYPE: u8 = 7;
+const DEMO_PRICE_EVENT_LEN: usize = 8 + 1 + 32 + 8 + 8;
 const COVER_EXPIRED_EVENT_LEN: usize = 8 + 1 + 32 + 32;
 const COVER_TRIGGERED_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 8 + 8 + 8 + 1;
 const LIQUIDITY_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 8 + 16;
@@ -90,6 +93,61 @@ pub struct CoverTriggeredEvent {
 pub struct CoverExpiredEvent {
     pub cover: Address,
     pub owner: Address,
+}
+
+/// Controlled DEMO-SOL price update, with price in USD x 1e8.
+#[derive(CodamaType)]
+pub struct DemoPriceSetEvent {
+    pub asset: Address,
+    pub price: u64,
+    pub ts: i64,
+}
+
+/// A simulated touch was recorded; settlement still requires trigger.
+#[derive(CodamaType)]
+pub struct DemoWickSimulatedEvent {
+    pub cover: Address,
+    pub price: u64,
+    pub ts: i64,
+}
+
+pub fn emit_demo_price_set(accounts: &[AccountView], event: &DemoPriceSetEvent) -> ProgramResult {
+    emit_demo_price(
+        accounts,
+        DEMO_PRICE_SET_EVENT_TYPE,
+        &event.asset,
+        event.price,
+        event.ts,
+    )
+}
+
+pub fn emit_demo_wick_simulated(
+    accounts: &[AccountView],
+    event: &DemoWickSimulatedEvent,
+) -> ProgramResult {
+    emit_demo_price(
+        accounts,
+        DEMO_WICK_SIMULATED_EVENT_TYPE,
+        &event.cover,
+        event.price,
+        event.ts,
+    )
+}
+
+fn emit_demo_price(
+    accounts: &[AccountView],
+    event_type: u8,
+    address: &Address,
+    price: u64,
+    ts: i64,
+) -> ProgramResult {
+    let mut data = [0; DEMO_PRICE_EVENT_LEN];
+    data[..8].copy_from_slice(&EVENT_IX_TAG);
+    data[8] = event_type;
+    data[9..41].copy_from_slice(address.as_array());
+    data[41..49].copy_from_slice(&price.to_le_bytes());
+    data[49..57].copy_from_slice(&ts.to_le_bytes());
+    emit_event(accounts, &data)
 }
 
 pub fn emit_cover_expired(accounts: &[AccountView], event: &CoverExpiredEvent) -> ProgramResult {
@@ -234,15 +292,22 @@ pub fn receive_event(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     let is_cover_expired = data.len() == COVER_EXPIRED_EVENT_LEN
         && data[..8] == EVENT_IX_TAG
         && data[8] == COVER_EXPIRED_EVENT_TYPE;
+    let is_demo_price = data.len() == DEMO_PRICE_EVENT_LEN
+        && data[..8] == EVENT_IX_TAG
+        && matches!(
+            data[8],
+            DEMO_PRICE_SET_EVENT_TYPE | DEMO_WICK_SIMULATED_EVENT_TYPE
+        );
     if data != PLACEHOLDER_EVENT
         && !is_liquidity
         && !is_cover_bought
         && !is_cover_triggered
         && !is_cover_expired
+        && !is_demo_price
     {
         return Err(ProgramError::InvalidInstructionData);
     }
-    if is_liquidity || is_cover_bought || is_cover_triggered || is_cover_expired {
+    if is_liquidity || is_cover_bought || is_cover_triggered || is_cover_expired || is_demo_price {
         #[cfg(target_os = "solana")]
         {
             let fields = [&data[8..]];

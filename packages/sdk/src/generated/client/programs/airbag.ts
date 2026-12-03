@@ -67,9 +67,11 @@ import {
   getPauseInstruction,
   getPlaceholderInstruction,
   getQuotePremiumInstruction,
+  getSetDemoPriceInstruction,
   getSetKeeperInstruction,
   getSetParamsInstruction,
   getSetVolatilityInstruction,
+  getSimulateWickInstruction,
   getTriggerInstruction,
   getUnpauseInstruction,
   getWithdrawInstruction,
@@ -86,9 +88,11 @@ import {
   parsePauseInstruction,
   parsePlaceholderInstruction,
   parseQuotePremiumInstruction,
+  parseSetDemoPriceInstruction,
   parseSetKeeperInstruction,
   parseSetParamsInstruction,
   parseSetVolatilityInstruction,
+  parseSimulateWickInstruction,
   parseTriggerInstruction,
   parseUnpauseInstruction,
   parseWithdrawInstruction,
@@ -115,18 +119,22 @@ import {
   type ParsedPauseInstruction,
   type ParsedPlaceholderInstruction,
   type ParsedQuotePremiumInstruction,
+  type ParsedSetDemoPriceInstruction,
   type ParsedSetKeeperInstruction,
   type ParsedSetParamsInstruction,
   type ParsedSetVolatilityInstruction,
+  type ParsedSimulateWickInstruction,
   type ParsedTriggerInstruction,
   type ParsedUnpauseInstruction,
   type ParsedWithdrawInstruction,
   type PauseInput,
   type PlaceholderInput,
   type QuotePremiumInput,
+  type SetDemoPriceInput,
   type SetKeeperInput,
   type SetParamsInput,
   type SetVolatilityInput,
+  type SimulateWickInput,
   type TriggerInput,
   type UnpauseInput,
   type WithdrawInput,
@@ -200,6 +208,8 @@ export enum AirbagInstruction {
   BuyCover,
   Trigger,
   Expire,
+  SetDemoPrice,
+  SimulateWick,
 }
 
 export function identifyAirbagInstruction(
@@ -263,6 +273,12 @@ export function identifyAirbagInstruction(
   if (containsBytes(data, getU8Encoder().encode(17), 0)) {
     return AirbagInstruction.Expire;
   }
+  if (containsBytes(data, getU8Encoder().encode(18), 0)) {
+    return AirbagInstruction.SetDemoPrice;
+  }
+  if (containsBytes(data, getU8Encoder().encode(19), 0)) {
+    return AirbagInstruction.SimulateWick;
+  }
   throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_INSTRUCTION, {
     instructionData: data,
     programName: "airbag",
@@ -296,7 +312,9 @@ export type ParsedAirbagInstruction<
   | ({ instructionType: AirbagInstruction.QuotePremium } & ParsedQuotePremiumInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.BuyCover } & ParsedBuyCoverInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.Trigger } & ParsedTriggerInstruction<TProgram>)
-  | ({ instructionType: AirbagInstruction.Expire } & ParsedExpireInstruction<TProgram>);
+  | ({ instructionType: AirbagInstruction.Expire } & ParsedExpireInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.SetDemoPrice } & ParsedSetDemoPriceInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.SimulateWick } & ParsedSimulateWickInstruction<TProgram>);
 
 export function parseAirbagInstruction<TProgram extends string>(
   instruction: Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array>
@@ -429,6 +447,20 @@ export function parseAirbagInstruction<TProgram extends string>(
       assertIsInstructionWithAccounts(instruction);
       return { instructionType: AirbagInstruction.Expire, ...parseExpireInstruction(instruction) };
     }
+    case AirbagInstruction.SetDemoPrice: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.SetDemoPrice,
+        ...parseSetDemoPriceInstruction(instruction),
+      };
+    }
+    case AirbagInstruction.SimulateWick: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.SimulateWick,
+        ...parseSimulateWickInstruction(instruction),
+      };
+    }
     default:
       throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__UNRECOGNIZED_INSTRUCTION_TYPE, {
         instructionType: instructionType as string,
@@ -533,6 +565,14 @@ export type AirbagPluginInstructions = {
     input: ExpireInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getExpireInstruction> & SelfPlanAndSendFunctions;
+  setDemoPrice: (
+    input: SetDemoPriceInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getSetDemoPriceInstruction> & SelfPlanAndSendFunctions;
+  simulateWick: (
+    input: SimulateWickInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getSimulateWickInstruction> & SelfPlanAndSendFunctions;
 };
 
 export type AirbagPluginPdas = {
@@ -693,6 +733,20 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
             addSelfPlanAndSendFunctions(
               client,
               getExpireInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          setDemoPrice: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getSetDemoPriceInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          simulateWick: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getSimulateWickInstruction(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               })
             ),

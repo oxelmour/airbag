@@ -78,6 +78,12 @@ pub enum AirbagError {
     NotExpired = 34,
     #[error("A recorded touch exists; trigger the cover instead")]
     TouchExists = 35,
+    #[error("Signer is not the Config demo authority")]
+    UnauthorizedDemoAuthority = 36,
+    #[error("Instruction requires DEMO-SOL in the demo vault")]
+    NotDemoAsset = 37,
+    #[error("A wick has already been simulated for this cover")]
+    DemoWickAlreadySimulated = 38,
 }
 
 impl From<AirbagError> for ProgramError {

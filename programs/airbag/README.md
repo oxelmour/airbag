@@ -123,6 +123,38 @@ with all rent returned to the owner. Authenticated event type `4`, exposed as
 price: u64, ts: i64, source: u8` in that order with little-endian integers, and is
 also logged through the same `Program data:` encoding as deposits.
 
+## DEMO-SOL prices (T23)
+
+`set_demo_price(price: u64)` (discriminator `18`) appends a positive USD x 1e8
+price with the current clock timestamp and Demo source (`2`). Accounts, in order:
+demo authority (signer), Config, Asset, price tape (writable), event authority,
+Airbag program. The signer must match `Config.demo_authority`; the asset must be
+DEMO-SOL (`asset_id = 3`, demo kind), with its vault set to the vault `1` PDA.
+`buy_cover` already reads this tape and requires the separate DEMO vault.
+
+`simulate_wick(nonce: u64)` (discriminator `19`) accepts any signer. Accounts, in
+order: caller (signer), cover (writable), Asset, price tape (writable), event
+authority, Airbag program. The original purchase nonce validates the cover PDA.
+The cover must belong to DEMO-SOL and its DEMO vault, have active state, and
+satisfy `start_ts <= now < expiry_ts`. The instruction appends a Demo price 0.2%
+past its limit (below for long, above for short), rounded away from the limit to
+the next price unit. Unrepresentable or zero prices fail with checked arithmetic.
+Only `trigger` pays the cover; simulation moves no tokens.
+
+Cover is now 110 bytes: `demo_wick_simulated: bool` occupies byte `108`, before
+the bump at byte `109`. New covers start with this flag false; successful
+simulation sets it permanently, preventing a second wick even after tape wrap.
+Existing 109-byte covers need to be settled before upgrading to this layout.
+Both instructions use the fully allocated tape and permit multiple Demo entries
+in one clock second; older timestamps fail. Restoring the gentle price after a
+wick is the keeper's responsibility via `set_demo_price`.
+
+Authenticated event types `6` (`DemoPriceSetEvent`: asset, price, timestamp) and
+`7` (`DemoWickSimulatedEvent`: cover, price, timestamp) use the deposit self-CPI
+and `Program data:` log pattern. Addresses are 32 bytes, prices are `u64`, and
+timestamps are `i64`, encoded little-endian. Errors `36`, `37`, and `38` mean
+unauthorized demo authority, non-demo asset/vault, and repeat simulation.
+
 ## Pinned toolchain
 
 - Rust **1.99.1**, pinned in the root `rust-toolchain.toml`.

@@ -51,11 +51,15 @@ export const AIRBAG_ERROR__NO_TOUCH = 0x20; // 32
 export const AIRBAG_ERROR__NOT_ACTIVE = 0x21; // 33
 export const AIRBAG_ERROR__NOT_EXPIRED = 0x22; // 34
 export const AIRBAG_ERROR__TOUCH_EXISTS = 0x23; // 35
+export const AIRBAG_ERROR__UNAUTHORIZED_DEMO_AUTHORITY = 0x24; // 36
+export const AIRBAG_ERROR__NOT_DEMO_ASSET = 0x25; // 37
+export const AIRBAG_ERROR__DEMO_WICK_ALREADY_SIMULATED = 0x26; // 38
 
 export type AirbagError =
   | typeof AIRBAG_ERROR__ASSET_VAULT_MISMATCH
   | typeof AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED
   | typeof AIRBAG_ERROR__COVER_ALREADY_INITIALIZED
+  | typeof AIRBAG_ERROR__DEMO_WICK_ALREADY_SIMULATED
   | typeof AIRBAG_ERROR__EXPOSURE_CAP_EXCEEDED
   | typeof AIRBAG_ERROR__INSUFFICIENT_UNLOCKED
   | typeof AIRBAG_ERROR__INVALID_EVENT_AUTHORITY
@@ -67,6 +71,7 @@ export type AirbagError =
   | typeof AIRBAG_ERROR__LIMIT_TOO_CLOSE
   | typeof AIRBAG_ERROR__LIMIT_WRONG_SIDE
   | typeof AIRBAG_ERROR__NOT_ACTIVE
+  | typeof AIRBAG_ERROR__NOT_DEMO_ASSET
   | typeof AIRBAG_ERROR__NOT_EXPIRED
   | typeof AIRBAG_ERROR__NOTHING_NEW
   | typeof AIRBAG_ERROR__NO_TOUCH
@@ -84,6 +89,7 @@ export type AirbagError =
   | typeof AIRBAG_ERROR__TOUCH_EXISTS
   | typeof AIRBAG_ERROR__TRUNCATED_ORACLE_DATA
   | typeof AIRBAG_ERROR__UNAUTHORIZED_ADMIN
+  | typeof AIRBAG_ERROR__UNAUTHORIZED_DEMO_AUTHORITY
   | typeof AIRBAG_ERROR__UNAUTHORIZED_KEEPER
   | typeof AIRBAG_ERROR__VAULT_ALREADY_INITIALIZED
   | typeof AIRBAG_ERROR__VAULT_INSOLVENT
@@ -96,6 +102,7 @@ if (process.env["NODE_ENV"] !== "production") {
     [AIRBAG_ERROR__ASSET_VAULT_MISMATCH]: `Asset and vault do not match`,
     [AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED]: `Config account is already initialized`,
     [AIRBAG_ERROR__COVER_ALREADY_INITIALIZED]: `Cover account is already initialized`,
+    [AIRBAG_ERROR__DEMO_WICK_ALREADY_SIMULATED]: `A wick has already been simulated for this cover`,
     [AIRBAG_ERROR__EXPOSURE_CAP_EXCEEDED]: `Vault exposure cap would be exceeded`,
     [AIRBAG_ERROR__INSUFFICIENT_UNLOCKED]: `Withdrawal exceeds unlocked vault funds`,
     [AIRBAG_ERROR__INVALID_EVENT_AUTHORITY]: `Event authority PDA is invalid`,
@@ -107,6 +114,7 @@ if (process.env["NODE_ENV"] !== "production") {
     [AIRBAG_ERROR__LIMIT_TOO_CLOSE]: `Limit must be at least the configured distance on the selected side`,
     [AIRBAG_ERROR__LIMIT_WRONG_SIDE]: `Limit is on the wrong side of the spot price`,
     [AIRBAG_ERROR__NOT_ACTIVE]: `Cover is not active`,
+    [AIRBAG_ERROR__NOT_DEMO_ASSET]: `Instruction requires DEMO-SOL in the demo vault`,
     [AIRBAG_ERROR__NOT_EXPIRED]: `Cover has not expired yet`,
     [AIRBAG_ERROR__NOTHING_NEW]: `No newer oracle prices were appended`,
     [AIRBAG_ERROR__NO_TOUCH]: `No recorded price touched the limit during the active window`,
@@ -124,6 +132,7 @@ if (process.env["NODE_ENV"] !== "production") {
     [AIRBAG_ERROR__TOUCH_EXISTS]: `A recorded touch exists; trigger the cover instead`,
     [AIRBAG_ERROR__TRUNCATED_ORACLE_DATA]: `Oracle account data is truncated`,
     [AIRBAG_ERROR__UNAUTHORIZED_ADMIN]: `Signer is not the Config admin`,
+    [AIRBAG_ERROR__UNAUTHORIZED_DEMO_AUTHORITY]: `Signer is not the Config demo authority`,
     [AIRBAG_ERROR__UNAUTHORIZED_KEEPER]: `Signer is not the Config keeper`,
     [AIRBAG_ERROR__VAULT_ALREADY_INITIALIZED]: `Vault account is already initialized`,
     [AIRBAG_ERROR__VAULT_INSOLVENT]: `Locked payouts would exceed the vault balance`,

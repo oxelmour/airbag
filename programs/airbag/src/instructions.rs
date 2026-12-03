@@ -4,6 +4,7 @@ use pinocchio::Address;
 mod admin;
 mod asset;
 mod buy_cover;
+mod demo;
 mod deposit;
 mod expire;
 mod initialize_config;
@@ -16,6 +17,7 @@ mod withdraw;
 pub use admin::{pause, set_keeper, set_params, unpause};
 pub use asset::{add_asset, set_volatility};
 pub use buy_cover::buy_cover;
+pub use demo::{set_demo_price, simulate_wick};
 pub use deposit::deposit;
 pub use expire::expire;
 pub use initialize_config::initialize_config;
@@ -202,4 +204,22 @@ pub enum AirbagInstruction {
     #[codama(account(name = "event_authority"))]
     #[codama(account(name = "airbag_program"))]
     Expire { nonce: u64 } = 17,
+
+    /// Append a positive USD x 1e8 DEMO-SOL price at the current clock time.
+    #[codama(account(name = "demo_authority", signer))]
+    #[codama(account(name = "config"))]
+    #[codama(account(name = "asset"))]
+    #[codama(account(name = "price_tape", writable))]
+    #[codama(account(name = "event_authority"))]
+    #[codama(account(name = "airbag_program"))]
+    SetDemoPrice { price: u64 } = 18,
+
+    /// Record one wick per active demo cover; nonce verifies its purchase PDA.
+    #[codama(account(name = "caller", signer))]
+    #[codama(account(name = "cover", writable))]
+    #[codama(account(name = "asset"))]
+    #[codama(account(name = "price_tape", writable))]
+    #[codama(account(name = "event_authority"))]
+    #[codama(account(name = "airbag_program"))]
+    SimulateWick { nonce: u64 } = 19,
 }

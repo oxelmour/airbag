@@ -4,6 +4,9 @@ mod common;
 #[path = "buy_cover/expire.rs"]
 mod expiry;
 
+#[path = "buy_cover/demo.rs"]
+mod demo;
+
 use common::{
     create_ausdc_mint, create_funded_payer, create_test_svm, create_token_account, event_authority,
     load_fixture_account, mint_to, read_token_balance, send_transaction, set_clock_timestamp,
@@ -50,7 +53,7 @@ impl Fixture {
         let mut config_data = vec![1];
         config_data.extend_from_slice(admin.pubkey().as_ref());
         config_data.extend_from_slice(keeper.pubkey().as_ref());
-        config_data.extend_from_slice(Pubkey::new_unique().as_ref());
+        config_data.extend_from_slice(keeper.pubkey().as_ref());
         let init_config = Instruction {
             program_id: airbag::ID,
             accounts: vec![
@@ -245,7 +248,7 @@ fn sol_long_cover_charges_golden_premium_locks_payout_sets_times_and_emits_event
         .get_account(&cover_address)
         .expect("Cover exists");
     assert_eq!(cover.owner, airbag::ID);
-    assert_eq!(cover.data.len(), 109);
+    assert_eq!(cover.data.len(), 110);
     assert_eq!(cover.data[0], 6);
     assert_eq!(&cover.data[1..33], fixture.buyer.pubkey().as_ref());
     assert_eq!(cover.data[33], 0);
@@ -303,83 +306,27 @@ fn real_asset_rejects_a_window_below_fifteen_minutes_at_buy_level() {
 #[test]
 fn demo_cover_accepts_five_minute_window_and_triggers_only_demo_vault() {
     let mut fixture = Fixture::new();
-    let (demo_vault, _) = Pubkey::find_program_address(&[VAULT_SEED, &[1]], &airbag::ID);
-    let demo_custody = Pubkey::find_program_address(&[b"vault_token", &[1]], &airbag::ID).0;
-    let mut init_vault_data = vec![8, 1];
-    init_vault_data.extend_from_slice(fixture.mint.pubkey().as_ref());
-    let init_vault = Instruction {
+    let (demo_asset, demo_vault, demo_custody, tape) = demo::initialize_demo(&mut fixture);
+
+    let mut set_price_data = vec![18];
+    set_price_data.extend_from_slice(&15_000_000_000_u64.to_le_bytes());
+    let set_price = Instruction {
         program_id: airbag::ID,
         accounts: vec![
-            AccountMeta::new(fixture.admin.pubkey(), true),
+            AccountMeta::new_readonly(fixture.keeper.pubkey(), true),
             AccountMeta::new_readonly(fixture.config, false),
-            AccountMeta::new(demo_vault, false),
-            AccountMeta::new_readonly(fixture.mint.pubkey(), false),
-            AccountMeta::new(demo_custody, false),
-            AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
-            AccountMeta::new_readonly(token_program(), false),
+            AccountMeta::new_readonly(demo_asset, false),
+            AccountMeta::new(tape, false),
+            AccountMeta::new_readonly(event_authority(), false),
+            AccountMeta::new_readonly(airbag::ID, false),
         ],
-        data: init_vault_data,
+        data: set_price_data,
     };
     let result = send_transaction(
         &mut fixture.svm,
         &fixture.payer,
-        &[init_vault],
-        &[&fixture.admin],
-    );
-    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
-    mint_tokens(
-        &mut fixture.svm,
-        &fixture.payer,
-        &fixture.mint,
-        demo_custody,
-        1_000_000_000,
-    );
-
-    let tape = Pubkey::find_program_address(&[b"tape", &[3]], &airbag::ID).0;
-    let mut tape_data = vec![0; 32_786];
-    tape_data[0] = 5;
-    tape_data[1] = 3;
-    tape_data[2..4].copy_from_slice(&1_u16.to_le_bytes());
-    tape_data[4..6].copy_from_slice(&1_u16.to_le_bytes());
-    tape_data[14..18].copy_from_slice(&(TEST_TS as u32).to_le_bytes());
-    tape_data[18..26].copy_from_slice(&15_000_000_000_u64.to_le_bytes());
-    tape_data[26..30].copy_from_slice(&(TEST_TS as u32).to_le_bytes());
-    tape_data[30] = 2;
-    let tape_account = solana_sdk::account::Account {
-        lamports: fixture
-            .svm
-            .minimum_balance_for_rent_exemption(tape_data.len()),
-        data: tape_data,
-        owner: airbag::ID,
-        executable: false,
-        rent_epoch: 0,
-    };
-    fixture.svm.set_account(tape, tape_account).unwrap();
-
-    let demo_asset = Pubkey::find_program_address(&[b"asset", &[3]], &airbag::ID).0;
-    let mut add_demo_data = vec![6, 3, 1];
-    add_demo_data.extend_from_slice(demo_vault.as_ref());
-    add_demo_data.extend_from_slice(Pubkey::default().as_ref());
-    add_demo_data.extend_from_slice(Pubkey::default().as_ref());
-    add_demo_data.extend_from_slice(&[0; 32]);
-    add_demo_data.extend_from_slice(Pubkey::default().as_ref());
-    add_demo_data.extend_from_slice(Pubkey::default().as_ref());
-    add_demo_data.extend_from_slice(tape.as_ref());
-    let add_demo = Instruction {
-        program_id: airbag::ID,
-        accounts: vec![
-            AccountMeta::new(fixture.admin.pubkey(), true),
-            AccountMeta::new_readonly(fixture.config, false),
-            AccountMeta::new(demo_asset, false),
-            AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
-        ],
-        data: add_demo_data,
-    };
-    let result = send_transaction(
-        &mut fixture.svm,
-        &fixture.payer,
-        &[add_demo],
-        &[&fixture.admin],
+        &[set_price],
+        &[&fixture.keeper],
     );
     assert_eq!(result.transaction_error, None, "{:?}", result.logs);
 
@@ -437,20 +384,36 @@ fn demo_cover_accepts_five_minute_window_and_triggers_only_demo_vault() {
     let main_vault_before = fixture.svm.get_account(&fixture.vault).unwrap();
     let main_custody_before = fixture.svm.get_account(&fixture.custody).unwrap();
     let before_tokens = read_token_balance(&fixture.svm, &fixture.buyer_token);
-    let mut tape_account = fixture.svm.get_account(&tape).unwrap();
-    let mut header = airbag::state::price_tape::PriceTape::read_from(&tape_account.data).unwrap();
-    header
-        .append(
-            &mut tape_account.data,
-            airbag::state::price_tape::PriceTapeEntry {
-                price: 14_000_000_000,
-                ts: u32::try_from(TEST_TS + 141).unwrap(),
-                source: 2,
-            },
-        )
-        .unwrap();
-    fixture.svm.set_account(tape, tape_account).unwrap();
     set_clock_timestamp(&mut fixture.svm, TEST_TS + 142);
+    let mut wick_data = vec![19];
+    wick_data.extend_from_slice(&nonce.to_le_bytes());
+    let wick = Instruction {
+        program_id: airbag::ID,
+        accounts: vec![
+            AccountMeta::new_readonly(fixture.payer.pubkey(), true),
+            AccountMeta::new(cover, false),
+            AccountMeta::new_readonly(demo_asset, false),
+            AccountMeta::new(tape, false),
+            AccountMeta::new_readonly(event_authority(), false),
+            AccountMeta::new_readonly(airbag::ID, false),
+        ],
+        data: wick_data,
+    };
+    let demo_before = fixture.svm.get_account(&demo_custody).unwrap();
+    let result = send_transaction(&mut fixture.svm, &fixture.payer, &[wick], &[]);
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+    assert_eq!(fixture.svm.get_account(&demo_custody).unwrap(), demo_before);
+    assert_eq!(
+        read_token_balance(&fixture.svm, &fixture.buyer_token),
+        before_tokens
+    );
+    let tape_account = fixture.svm.get_account(&tape).unwrap();
+    assert_eq!(read_u64(&tape_account.data, 34), 14_221_500_000);
+    assert_eq!(
+        &tape_account.data[42..46],
+        &u32::try_from(TEST_TS + 142).unwrap().to_le_bytes()
+    );
+    assert_eq!(tape_account.data[46], 2);
     let mut instruction = trigger_instruction(&fixture, nonce);
     instruction.accounts[2].pubkey = demo_vault;
     instruction.accounts[5].pubkey = demo_custody;
