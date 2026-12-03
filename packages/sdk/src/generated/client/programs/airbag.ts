@@ -36,6 +36,7 @@ import {
 import {
   getAssetCodec,
   getConfigCodec,
+  getCoverCodec,
   getLpPositionCodec,
   getPriceTapeCodec,
   getVaultCodec,
@@ -43,6 +44,8 @@ import {
   type AssetArgs,
   type Config,
   type ConfigArgs,
+  type Cover,
+  type CoverArgs,
   type LpPosition,
   type LpPositionArgs,
   type PriceTape,
@@ -52,6 +55,7 @@ import {
 } from "../accounts/index.js";
 import {
   getAddAssetInstruction,
+  getBuyCoverInstruction,
   getDepositInstruction,
   getEmitEventInstruction,
   getGrowTapeInstruction,
@@ -68,6 +72,7 @@ import {
   getUnpauseInstruction,
   getWithdrawInstruction,
   parseAddAssetInstruction,
+  parseBuyCoverInstruction,
   parseDepositInstruction,
   parseEmitEventInstruction,
   parseGrowTapeInstruction,
@@ -84,6 +89,7 @@ import {
   parseUnpauseInstruction,
   parseWithdrawInstruction,
   type AddAssetInput,
+  type BuyCoverInput,
   type DepositInput,
   type EmitEventInput,
   type GrowTapeInput,
@@ -92,6 +98,7 @@ import {
   type InitTapeInput,
   type ObserveInput,
   type ParsedAddAssetInstruction,
+  type ParsedBuyCoverInstruction,
   type ParsedDepositInstruction,
   type ParsedEmitEventInstruction,
   type ParsedGrowTapeInstruction,
@@ -119,6 +126,7 @@ import {
 import {
   findAssetPda,
   findConfigPda,
+  findCoverPda,
   findLpPositionPda,
   findPriceTapePda,
   findVaultPda,
@@ -130,6 +138,7 @@ export const AIRBAG_PROGRAM_ADDRESS =
 export enum AirbagAccount {
   Asset,
   Config,
+  Cover,
   LpPosition,
   PriceTape,
   Vault,
@@ -144,6 +153,9 @@ export function identifyAirbagAccount(
   }
   if (containsBytes(data, getU8Encoder().encode(1), 0)) {
     return AirbagAccount.Config;
+  }
+  if (containsBytes(data, getU8Encoder().encode(6), 0)) {
+    return AirbagAccount.Cover;
   }
   if (containsBytes(data, getU8Encoder().encode(4), 0)) {
     return AirbagAccount.LpPosition;
@@ -177,6 +189,7 @@ export enum AirbagInstruction {
   Observe,
   EmitEvent,
   QuotePremium,
+  BuyCover,
 }
 
 export function identifyAirbagInstruction(
@@ -231,6 +244,9 @@ export function identifyAirbagInstruction(
   if (containsBytes(data, getU8Encoder().encode(14), 0)) {
     return AirbagInstruction.QuotePremium;
   }
+  if (containsBytes(data, getU8Encoder().encode(15), 0)) {
+    return AirbagInstruction.BuyCover;
+  }
   throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_INSTRUCTION, {
     instructionData: data,
     programName: "airbag",
@@ -261,7 +277,8 @@ export type ParsedAirbagInstruction<
   | ({ instructionType: AirbagInstruction.GrowTape } & ParsedGrowTapeInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.Observe } & ParsedObserveInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.EmitEvent } & ParsedEmitEventInstruction<TProgram>)
-  | ({ instructionType: AirbagInstruction.QuotePremium } & ParsedQuotePremiumInstruction<TProgram>);
+  | ({ instructionType: AirbagInstruction.QuotePremium } & ParsedQuotePremiumInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.BuyCover } & ParsedBuyCoverInstruction<TProgram>);
 
 export function parseAirbagInstruction<TProgram extends string>(
   instruction: Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array>
@@ -376,6 +393,13 @@ export function parseAirbagInstruction<TProgram extends string>(
         ...parseQuotePremiumInstruction(instruction),
       };
     }
+    case AirbagInstruction.BuyCover: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.BuyCover,
+        ...parseBuyCoverInstruction(instruction),
+      };
+    }
     default:
       throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__UNRECOGNIZED_INSTRUCTION_TYPE, {
         instructionType: instructionType as string,
@@ -396,6 +420,7 @@ export type AirbagPlugin = {
 export type AirbagPluginAccounts = {
   asset: ReturnType<typeof getAssetCodec> & SelfFetchFunctions<AssetArgs, Asset>;
   config: ReturnType<typeof getConfigCodec> & SelfFetchFunctions<ConfigArgs, Config>;
+  cover: ReturnType<typeof getCoverCodec> & SelfFetchFunctions<CoverArgs, Cover>;
   lpPosition: ReturnType<typeof getLpPositionCodec> &
     SelfFetchFunctions<LpPositionArgs, LpPosition>;
   priceTape: ReturnType<typeof getPriceTapeCodec> & SelfFetchFunctions<PriceTapeArgs, PriceTape>;
@@ -467,11 +492,16 @@ export type AirbagPluginInstructions = {
     input: QuotePremiumInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getQuotePremiumInstruction> & SelfPlanAndSendFunctions;
+  buyCover: (
+    input: BuyCoverInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getBuyCoverInstruction> & SelfPlanAndSendFunctions;
 };
 
 export type AirbagPluginPdas = {
   asset: typeof findAssetPda;
   config: typeof findConfigPda;
+  cover: typeof findCoverPda;
   lpPosition: typeof findLpPositionPda;
   priceTape: typeof findPriceTapePda;
   vault: typeof findVaultPda;
@@ -490,6 +520,7 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
         accounts: {
           asset: addSelfFetchFunctions(client, getAssetCodec()),
           config: addSelfFetchFunctions(client, getConfigCodec()),
+          cover: addSelfFetchFunctions(client, getCoverCodec()),
           lpPosition: addSelfFetchFunctions(client, getLpPositionCodec()),
           priceTape: addSelfFetchFunctions(client, getPriceTapeCodec()),
           vault: addSelfFetchFunctions(client, getVaultCodec()),
@@ -607,6 +638,13 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               })
             ),
+          buyCover: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getBuyCoverInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
         },
         pdas: {
           asset: (seeds, pdaConfig) =>
@@ -615,6 +653,10 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
             }),
           config: (pdaConfig) =>
             findConfigPda({ programAddress: pdaConfig?.programAddress ?? config.programAddress }),
+          cover: (seeds, pdaConfig) =>
+            findCoverPda(seeds, {
+              programAddress: pdaConfig?.programAddress ?? config.programAddress,
+            }),
           lpPosition: (seeds, pdaConfig) =>
             findLpPositionPda(seeds, {
               programAddress: pdaConfig?.programAddress ?? config.programAddress,
