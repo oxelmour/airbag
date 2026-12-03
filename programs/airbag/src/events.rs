@@ -31,6 +31,8 @@ const PLACEHOLDER_EVENT: [u8; 9] = [
 const DEPOSIT_EVENT_TYPE: u8 = 1;
 const WITHDRAW_EVENT_TYPE: u8 = 2;
 const COVER_BOUGHT_EVENT_TYPE: u8 = 3;
+const COVER_TRIGGERED_EVENT_TYPE: u8 = 4;
+const COVER_TRIGGERED_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 8 + 8 + 8 + 1;
 const LIQUIDITY_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 8 + 16;
 const COVER_BOUGHT_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 32 + 1 + 8 + 8 + 8 + 8 + 8;
 
@@ -68,6 +70,33 @@ pub struct CoverBoughtEvent {
     pub premium: u64,
     pub start_ts: i64,
     pub expiry_ts: i64,
+}
+
+/// Paid cover event; source uses the price tape's Pyth/Chainlink/Demo tags.
+#[derive(CodamaType)]
+pub struct CoverTriggeredEvent {
+    pub cover: Address,
+    pub owner: Address,
+    pub payout: u64,
+    pub price: u64,
+    pub ts: i64,
+    pub source: u8,
+}
+
+pub fn emit_cover_triggered(
+    accounts: &[AccountView],
+    event: &CoverTriggeredEvent,
+) -> ProgramResult {
+    let mut data = [0; COVER_TRIGGERED_EVENT_LEN];
+    data[..8].copy_from_slice(&EVENT_IX_TAG);
+    data[8] = COVER_TRIGGERED_EVENT_TYPE;
+    data[9..41].copy_from_slice(event.cover.as_array());
+    data[41..73].copy_from_slice(event.owner.as_array());
+    data[73..81].copy_from_slice(&event.payout.to_le_bytes());
+    data[81..89].copy_from_slice(&event.price.to_le_bytes());
+    data[89..97].copy_from_slice(&event.ts.to_le_bytes());
+    data[97] = event.source;
+    emit_event(accounts, &data)
 }
 
 fn verify_event_authority(account: &AccountView) -> ProgramResult {
@@ -181,10 +210,13 @@ pub fn receive_event(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     let is_cover_bought = data.len() == COVER_BOUGHT_EVENT_LEN
         && data[..8] == EVENT_IX_TAG
         && data[8] == COVER_BOUGHT_EVENT_TYPE;
-    if data != PLACEHOLDER_EVENT && !is_liquidity && !is_cover_bought {
+    let is_cover_triggered = data.len() == COVER_TRIGGERED_EVENT_LEN
+        && data[..8] == EVENT_IX_TAG
+        && data[8] == COVER_TRIGGERED_EVENT_TYPE;
+    if data != PLACEHOLDER_EVENT && !is_liquidity && !is_cover_bought && !is_cover_triggered {
         return Err(ProgramError::InvalidInstructionData);
     }
-    if is_liquidity || is_cover_bought {
+    if is_liquidity || is_cover_bought || is_cover_triggered {
         #[cfg(target_os = "solana")]
         {
             let fields = [&data[8..]];

@@ -92,6 +92,37 @@ same authenticated self-CPI and log encoding as deposits, with
 `vault: Address, owner: Address, amount: u64, shares: u128` exposed in the IDL as
 `WithdrawEvent`.
 
+## Cover trigger (T21)
+
+`trigger(nonce: u64)` (instruction discriminator `16`) lets any signer settle a
+purchased cover. The nonce is the original purchase nonce, supplied only to
+recompute `[b"cover", owner, nonce]` with the cover's stored bump; the existing
+Cover layout is unchanged.
+
+Accounts, in order: caller (signer), cover (writable), vault (writable), cover
+owner (writable, receives rent), owner's token account (writable), vault custody
+(writable), price tape, SPL Token program, event authority, Airbag program. The
+owner need not sign. The token destination must use the vault mint and have the
+cover owner as its SPL Token authority. Tape, token program, event authority and
+Airbag program must be read-only.
+
+The cover must be active and the current clock at or after its start; otherwise
+`NotActive` (custom code `33`) is returned. The asset's tape PDA is scanned over
+its populated slots, including a wrapped ring. Any retained Pyth (`0`), Chainlink
+(`1`) or Demo (`2`) entry in the inclusive `[start_ts, expiry_ts]` interval can
+qualify: price at or below the limit for long covers, at or above for short.
+`NoTouch` (custom code `32`) leaves all state and balances unchanged when no entry
+qualifies. A historical touch remains claimable after expiry while retained in
+the tape. Config is not required, so purchase pause cannot block settlement.
+
+The vault PDA signs the exact payout transfer. Total locked funds and the cover's
+asset/side exposure decrease by the payout; LP shares and other exposure stay
+unchanged. The cover is marked triggered (the paid state), then zeroed and closed
+with all rent returned to the owner. Authenticated event type `4`, exposed as
+`CoverTriggeredEvent`, carries `cover: Address, owner: Address, payout: u64,
+price: u64, ts: i64, source: u8` in that order with little-endian integers, and is
+also logged through the same `Program data:` encoding as deposits.
+
 ## Pinned toolchain
 
 - Rust **1.99.1**, pinned in the root `rust-toolchain.toml`.

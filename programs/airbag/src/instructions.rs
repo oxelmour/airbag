@@ -9,6 +9,7 @@ mod initialize_config;
 mod initialize_vault;
 mod price_tape;
 mod quote_premium;
+mod trigger;
 mod withdraw;
 
 pub use admin::{pause, set_keeper, set_params, unpause};
@@ -19,6 +20,7 @@ pub use initialize_config::initialize_config;
 pub use initialize_vault::initialize_vault;
 pub use price_tape::{grow_tape, init_tape, observe};
 pub use quote_premium::quote_premium;
+pub use trigger::trigger;
 pub use withdraw::withdraw;
 
 /// Placeholder ABI only; not part of the final insurance interface.
@@ -175,4 +177,17 @@ pub enum AirbagInstruction {
         payout: u64,
         max_premium: u64,
     } = 15,
+
+    /// Pay a touched cover to its owner; nonce verifies the original purchase PDA.
+    #[codama(account(name = "caller", signer))]
+    #[codama(account(name = "cover", writable))]
+    #[codama(account(name = "vault", writable))]
+    #[codama(account(name = "owner", writable))]
+    #[codama(account(name = "owner_token_account", writable))]
+    #[codama(account(name = "vault_token_account", writable))]
+    #[codama(account(name = "price_tape"))]
+    #[codama(account(name = "token_program"))]
+    #[codama(account(name = "event_authority"))]
+    #[codama(account(name = "airbag_program"))]
+    Trigger { nonce: u64 } = 16,
 }
