@@ -33,6 +33,7 @@ pub fn process_instruction(
         14 => crate::instructions::quote_premium(accounts, payload),
         15 => crate::instructions::buy_cover(accounts, payload),
         16 => crate::instructions::trigger(accounts, payload),
+        17 => crate::instructions::expire(accounts, payload),
         228 => receive_event(accounts, data),
         _ => Err(ProgramError::InvalidInstructionData),
     }

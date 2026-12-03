@@ -5,6 +5,7 @@ mod admin;
 mod asset;
 mod buy_cover;
 mod deposit;
+mod expire;
 mod initialize_config;
 mod initialize_vault;
 mod price_tape;
@@ -16,6 +17,7 @@ pub use admin::{pause, set_keeper, set_params, unpause};
 pub use asset::{add_asset, set_volatility};
 pub use buy_cover::buy_cover;
 pub use deposit::deposit;
+pub use expire::expire;
 pub use initialize_config::initialize_config;
 pub use initialize_vault::initialize_vault;
 pub use price_tape::{grow_tape, init_tape, observe};
@@ -190,4 +192,14 @@ pub enum AirbagInstruction {
     #[codama(account(name = "event_authority"))]
     #[codama(account(name = "airbag_program"))]
     Trigger { nonce: u64 } = 16,
+
+    /// Close an untouched ended cover and return its rent to the owner.
+    #[codama(account(name = "caller", signer))]
+    #[codama(account(name = "cover", writable))]
+    #[codama(account(name = "vault", writable))]
+    #[codama(account(name = "owner", writable))]
+    #[codama(account(name = "price_tape"))]
+    #[codama(account(name = "event_authority"))]
+    #[codama(account(name = "airbag_program"))]
+    Expire { nonce: u64 } = 17,
 }

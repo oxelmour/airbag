@@ -49,6 +49,8 @@ export const AIRBAG_ERROR__VAULT_INSOLVENT = 0x1e; // 30
 export const AIRBAG_ERROR__ASSET_VAULT_MISMATCH = 0x1f; // 31
 export const AIRBAG_ERROR__NO_TOUCH = 0x20; // 32
 export const AIRBAG_ERROR__NOT_ACTIVE = 0x21; // 33
+export const AIRBAG_ERROR__NOT_EXPIRED = 0x22; // 34
+export const AIRBAG_ERROR__TOUCH_EXISTS = 0x23; // 35
 
 export type AirbagError =
   | typeof AIRBAG_ERROR__ASSET_VAULT_MISMATCH
@@ -65,6 +67,7 @@ export type AirbagError =
   | typeof AIRBAG_ERROR__LIMIT_TOO_CLOSE
   | typeof AIRBAG_ERROR__LIMIT_WRONG_SIDE
   | typeof AIRBAG_ERROR__NOT_ACTIVE
+  | typeof AIRBAG_ERROR__NOT_EXPIRED
   | typeof AIRBAG_ERROR__NOTHING_NEW
   | typeof AIRBAG_ERROR__NO_TOUCH
   | typeof AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED
@@ -78,6 +81,7 @@ export type AirbagError =
   | typeof AIRBAG_ERROR__STALE_ORACLE
   | typeof AIRBAG_ERROR__STALE_PRICE
   | typeof AIRBAG_ERROR__TAPE_ALREADY_INITIALIZED
+  | typeof AIRBAG_ERROR__TOUCH_EXISTS
   | typeof AIRBAG_ERROR__TRUNCATED_ORACLE_DATA
   | typeof AIRBAG_ERROR__UNAUTHORIZED_ADMIN
   | typeof AIRBAG_ERROR__UNAUTHORIZED_KEEPER
@@ -103,6 +107,7 @@ if (process.env["NODE_ENV"] !== "production") {
     [AIRBAG_ERROR__LIMIT_TOO_CLOSE]: `Limit must be at least the configured distance on the selected side`,
     [AIRBAG_ERROR__LIMIT_WRONG_SIDE]: `Limit is on the wrong side of the spot price`,
     [AIRBAG_ERROR__NOT_ACTIVE]: `Cover is not active`,
+    [AIRBAG_ERROR__NOT_EXPIRED]: `Cover has not expired yet`,
     [AIRBAG_ERROR__NOTHING_NEW]: `No newer oracle prices were appended`,
     [AIRBAG_ERROR__NO_TOUCH]: `No recorded price touched the limit during the active window`,
     [AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED]: `Oracle update is not fully verified`,
@@ -116,6 +121,7 @@ if (process.env["NODE_ENV"] !== "production") {
     [AIRBAG_ERROR__STALE_ORACLE]: `Oracle price is stale, future-dated, or unavailable`,
     [AIRBAG_ERROR__STALE_PRICE]: `Oracle price is stale, future-dated, or unavailable`,
     [AIRBAG_ERROR__TAPE_ALREADY_INITIALIZED]: `Price tape account is already initialized`,
+    [AIRBAG_ERROR__TOUCH_EXISTS]: `A recorded touch exists; trigger the cover instead`,
     [AIRBAG_ERROR__TRUNCATED_ORACLE_DATA]: `Oracle account data is truncated`,
     [AIRBAG_ERROR__UNAUTHORIZED_ADMIN]: `Signer is not the Config admin`,
     [AIRBAG_ERROR__UNAUTHORIZED_KEEPER]: `Signer is not the Config keeper`,

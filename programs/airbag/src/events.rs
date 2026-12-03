@@ -32,6 +32,8 @@ const DEPOSIT_EVENT_TYPE: u8 = 1;
 const WITHDRAW_EVENT_TYPE: u8 = 2;
 const COVER_BOUGHT_EVENT_TYPE: u8 = 3;
 const COVER_TRIGGERED_EVENT_TYPE: u8 = 4;
+const COVER_EXPIRED_EVENT_TYPE: u8 = 5;
+const COVER_EXPIRED_EVENT_LEN: usize = 8 + 1 + 32 + 32;
 const COVER_TRIGGERED_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 8 + 8 + 8 + 1;
 const LIQUIDITY_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 8 + 16;
 const COVER_BOUGHT_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 32 + 1 + 8 + 8 + 8 + 8 + 8;
@@ -81,6 +83,22 @@ pub struct CoverTriggeredEvent {
     pub price: u64,
     pub ts: i64,
     pub source: u8,
+}
+
+/// Untouched cover closed; its premium stays in the vault and rent goes to owner.
+#[derive(CodamaType)]
+pub struct CoverExpiredEvent {
+    pub cover: Address,
+    pub owner: Address,
+}
+
+pub fn emit_cover_expired(accounts: &[AccountView], event: &CoverExpiredEvent) -> ProgramResult {
+    let mut data = [0; COVER_EXPIRED_EVENT_LEN];
+    data[..8].copy_from_slice(&EVENT_IX_TAG);
+    data[8] = COVER_EXPIRED_EVENT_TYPE;
+    data[9..41].copy_from_slice(event.cover.as_array());
+    data[41..73].copy_from_slice(event.owner.as_array());
+    emit_event(accounts, &data)
 }
 
 pub fn emit_cover_triggered(
@@ -213,10 +231,18 @@ pub fn receive_event(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     let is_cover_triggered = data.len() == COVER_TRIGGERED_EVENT_LEN
         && data[..8] == EVENT_IX_TAG
         && data[8] == COVER_TRIGGERED_EVENT_TYPE;
-    if data != PLACEHOLDER_EVENT && !is_liquidity && !is_cover_bought && !is_cover_triggered {
+    let is_cover_expired = data.len() == COVER_EXPIRED_EVENT_LEN
+        && data[..8] == EVENT_IX_TAG
+        && data[8] == COVER_EXPIRED_EVENT_TYPE;
+    if data != PLACEHOLDER_EVENT
+        && !is_liquidity
+        && !is_cover_bought
+        && !is_cover_triggered
+        && !is_cover_expired
+    {
         return Err(ProgramError::InvalidInstructionData);
     }
-    if is_liquidity || is_cover_bought || is_cover_triggered {
+    if is_liquidity || is_cover_bought || is_cover_triggered || is_cover_expired {
         #[cfg(target_os = "solana")]
         {
             let fields = [&data[8..]];
