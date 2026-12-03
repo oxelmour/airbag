@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import fixture from "./fixtures/jupiter-positions.json";
-import {
-  JUPITER_LIQ_PRICE_SOURCE,
-  fetchJupiterPositions,
-} from "./positions.js";
+import { JUPITER_LIQ_PRICE_SOURCE, fetchJupiterPositions } from "./positions.js";
 
 // The fixture is the sample response published in Jupiter's official
 // Perps API specification (https://perps-api.jup.ag/v1/docs, /positions),
@@ -28,9 +25,7 @@ describe("fetchJupiterPositions with the recorded fixture", () => {
       return jsonResponse(fixture);
     };
     const result = await fetchJupiterPositions(WALLET, { fetch: fetchFn });
-    expect(
-      new URL(requestedUrl).searchParams.get("walletAddress"),
-    ).toBe(WALLET);
+    expect(new URL(requestedUrl).searchParams.get("walletAddress")).toBe(WALLET);
     expect(result).toEqual({
       venue: "jupiter",
       positions: [
@@ -67,9 +62,7 @@ describe("fetchJupiterPositions with the recorded fixture", () => {
     });
     expect(result).toEqual({
       venue: "jupiter",
-      positions: [
-        expect.objectContaining({ asset: "BTC", side: "short", covered: true }),
-      ],
+      positions: [expect.objectContaining({ asset: "BTC", side: "short", covered: true })],
     });
   });
 
@@ -89,9 +82,7 @@ describe("fetchJupiterPositions with the recorded fixture", () => {
 
   it("ignores unknown fields in the response", async () => {
     const body = {
-      dataList: [
-        { ...fixture.dataList[0], someFutureField: { nested: true } },
-      ],
+      dataList: [{ ...fixture.dataList[0], someFutureField: { nested: true } }],
       count: 1,
     };
     const result = await fetchJupiterPositions(WALLET, {

@@ -9,11 +9,9 @@
 // label is from docs/airbag-decisions.md.
 import { z } from "zod";
 
-export const JUPITER_POSITIONS_URL =
-  "https://perps-api.jup.ag/v2/positions";
+export const JUPITER_POSITIONS_URL = "https://perps-api.jup.ag/v2/positions";
 
-export const JUPITER_LIQ_PRICE_SOURCE =
-  "Jupiter oracle (Pyth Lazer + Chainlink + RedStone)";
+export const JUPITER_LIQ_PRICE_SOURCE = "Jupiter oracle (Pyth Lazer + Chainlink + RedStone)";
 
 export type Venue = "jupiter" | "pacifica" | "phoenix";
 
@@ -45,8 +43,7 @@ export interface Position {
 }
 
 export type FetchPositionsResult =
-  | { venue: "jupiter"; positions: Position[] }
-  | { venue: "jupiter"; error: string };
+  { venue: "jupiter"; positions: Position[] } | { venue: "jupiter"; error: string };
 
 export interface FetchPositionsOptions {
   /** Abort the request after this many ms. Default 10_000. */
@@ -58,11 +55,9 @@ export interface FetchPositionsOptions {
 const USD_MICRO = 1_000_000;
 
 /** Numeric string, e.g. "1234567800" (USD values are integers x 1e6). */
-const usdMicroString = z
-  .string()
-  .refine((v) => v.trim() !== "" && Number.isFinite(Number(v)), {
-    message: "expected a numeric string",
-  });
+const usdMicroString = z.string().refine((v) => v.trim() !== "" && Number.isFinite(Number(v)), {
+  message: "expected a numeric string",
+});
 
 const jupiterPositionSchema = z.object({
   asset: z.string().min(1),
@@ -103,9 +98,7 @@ function toUsd(micro: string): number {
   return Number(micro) / USD_MICRO;
 }
 
-function mapJupiterPosition(
-  raw: z.infer<typeof jupiterPositionSchema>,
-): Position | null {
+function mapJupiterPosition(raw: z.infer<typeof jupiterPositionSchema>): Position | null {
   const size = toUsd(raw.sizeUsd);
   // sizeUsd 0 means a closed position. The endpoint only returns open
   // positions unless includeClosedPositions is set, so skip any that
@@ -129,7 +122,7 @@ function mapJupiterPosition(
 
 export async function fetchJupiterPositions(
   wallet: string,
-  options: FetchPositionsOptions = {},
+  options: FetchPositionsOptions = {}
 ): Promise<FetchPositionsResult> {
   const timeoutMs = options.timeoutMs ?? 10_000;
   const fetchFn = options.fetch ?? globalThis.fetch;
@@ -142,16 +135,10 @@ export async function fetchJupiterPositions(
   // Race against a timeout instead of relying on the abort signal alone,
   // so a fetch implementation that ignores the signal still times out.
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`timed out after ${timeoutMs}ms`)),
-      timeoutMs,
-    );
+    timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
   });
   try {
-    const res = await Promise.race([
-      fetchFn(url, { signal: controller.signal }),
-      timeout,
-    ]);
+    const res = await Promise.race([fetchFn(url, { signal: controller.signal }), timeout]);
     if (!res.ok) {
       return {
         venue: "jupiter",
@@ -181,7 +168,7 @@ export async function fetchJupiterPositions(
 /** Generic entry point used by the app route; currently Jupiter only. */
 export async function fetchPositions(
   wallet: string,
-  options: FetchPositionsOptions = {},
+  options: FetchPositionsOptions = {}
 ): Promise<FetchPositionsResult> {
   return fetchJupiterPositions(wallet, options);
 }
