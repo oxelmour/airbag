@@ -3,12 +3,12 @@
   import type { Figure } from "@lucasmarkes/hairline";
 
   let { kind, label }: { kind: "cushion" | "vault" | "padlock"; label: string } = $props();
-  let frame: HTMLIFrameElement;
+  let frame = $state<HTMLIFrameElement>();
   let source = $state<string>();
 
   function syncPalette() {
     const root = frame?.contentDocument?.documentElement;
-    if (!root) return;
+    if (!root || !frame) return;
     const palette = getComputedStyle(frame);
     for (const key of ["plate", "hi", "edge", "mid", "lo", "stroke"]) {
       root.style.setProperty(`--hairline-${key}`, palette.getPropertyValue(`--hairline-${key}`));
