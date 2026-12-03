@@ -22,6 +22,8 @@ pub fn process_instruction(
         3 if payload.is_empty() => crate::instructions::pause(accounts, payload),
         4 if payload.is_empty() => crate::instructions::unpause(accounts, payload),
         5 => crate::instructions::set_keeper(accounts, payload),
+        6 => crate::instructions::add_asset(accounts, payload),
+        7 => crate::instructions::set_volatility(accounts, payload),
         228 => receive_event(accounts, data),
         _ => Err(ProgramError::InvalidInstructionData),
     }
