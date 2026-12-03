@@ -1,0 +1,19 @@
+{
+  "oracle": "chainlink",
+  "asset": "BTC",
+  "address": "6PxBx93S8x3tno1TsFZwT5VqP8drrRCbCXygEXYNkFJe",
+  "owner": "HEvSKofvBgfaexv23kMabbYqxasxU3mQ4ibBMEmJWHny",
+  "lamports": 2616961,
+  "data_base64": "YLNFQoCBSXUCAWQUUYa2ANnUYYrbqZcNlEBTsnm1vMbAD/Shxwnxadi/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABFXU05ivQaV0Xjou8dqyy49hlZhOlxQlrxzg8JO7itgEJUQyAvIFVTRAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAADOzYMCAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADEoIUfAAAAACO+EGsAAAAAtLpxF2EFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  "captured_at": "2026-12-03T00:56:07.485Z",
+  "reference": {
+    "description": "BTC / USD",
+    "decimals": 8,
+    "latest_round": 42192334,
+    "latest_aggregator_round_id": 257,
+    "slot": "528851140",
+    "timestamp": 1796259363,
+    "answer": "5914563295924",
+    "price_decimal": "59145.63295924"
+  }
+}
