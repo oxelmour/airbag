@@ -36,15 +36,19 @@ import {
 import {
   getAssetCodec,
   getConfigCodec,
+  getVaultCodec,
   type Asset,
   type AssetArgs,
   type Config,
   type ConfigArgs,
+  type Vault,
+  type VaultArgs,
 } from "../accounts/index.js";
 import {
   getAddAssetInstruction,
   getEmitEventInstruction,
   getInitializeConfigInstruction,
+  getInitializeVaultInstruction,
   getPauseInstruction,
   getPlaceholderInstruction,
   getSetKeeperInstruction,
@@ -54,6 +58,7 @@ import {
   parseAddAssetInstruction,
   parseEmitEventInstruction,
   parseInitializeConfigInstruction,
+  parseInitializeVaultInstruction,
   parsePauseInstruction,
   parsePlaceholderInstruction,
   parseSetKeeperInstruction,
@@ -63,9 +68,11 @@ import {
   type AddAssetInput,
   type EmitEventInput,
   type InitializeConfigInput,
+  type InitializeVaultInput,
   type ParsedAddAssetInstruction,
   type ParsedEmitEventInstruction,
   type ParsedInitializeConfigInstruction,
+  type ParsedInitializeVaultInstruction,
   type ParsedPauseInstruction,
   type ParsedPlaceholderInstruction,
   type ParsedSetKeeperInstruction,
@@ -79,7 +86,7 @@ import {
   type SetVolatilityInput,
   type UnpauseInput,
 } from "../instructions/index.js";
-import { findAssetPda, findConfigPda } from "../pdas/index.js";
+import { findAssetPda, findConfigPda, findVaultPda } from "../pdas/index.js";
 
 export const AIRBAG_PROGRAM_ADDRESS =
   "DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB" as Address<"DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB">;
@@ -87,6 +94,7 @@ export const AIRBAG_PROGRAM_ADDRESS =
 export enum AirbagAccount {
   Asset,
   Config,
+  Vault,
 }
 
 export function identifyAirbagAccount(
@@ -98,6 +106,9 @@ export function identifyAirbagAccount(
   }
   if (containsBytes(data, getU8Encoder().encode(1), 0)) {
     return AirbagAccount.Config;
+  }
+  if (containsBytes(data, getU8Encoder().encode(3), 0)) {
+    return AirbagAccount.Vault;
   }
   throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__FAILED_TO_IDENTIFY_ACCOUNT, {
     accountData: data,
@@ -114,6 +125,7 @@ export enum AirbagInstruction {
   SetKeeper,
   AddAsset,
   SetVolatility,
+  InitializeVault,
   EmitEvent,
 }
 
@@ -145,6 +157,9 @@ export function identifyAirbagInstruction(
   if (containsBytes(data, getU8Encoder().encode(7), 0)) {
     return AirbagInstruction.SetVolatility;
   }
+  if (containsBytes(data, getU8Encoder().encode(8), 0)) {
+    return AirbagInstruction.InitializeVault;
+  }
   if (containsBytes(data, getU8Encoder().encode(228), 0)) {
     return AirbagInstruction.EmitEvent;
   }
@@ -169,6 +184,9 @@ export type ParsedAirbagInstruction<
   | ({
       instructionType: AirbagInstruction.SetVolatility;
     } & ParsedSetVolatilityInstruction<TProgram>)
+  | ({
+      instructionType: AirbagInstruction.InitializeVault;
+    } & ParsedInitializeVaultInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.EmitEvent } & ParsedEmitEventInstruction<TProgram>);
 
 export function parseAirbagInstruction<TProgram extends string>(
@@ -229,6 +247,13 @@ export function parseAirbagInstruction<TProgram extends string>(
         ...parseSetVolatilityInstruction(instruction),
       };
     }
+    case AirbagInstruction.InitializeVault: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.InitializeVault,
+        ...parseInitializeVaultInstruction(instruction),
+      };
+    }
     case AirbagInstruction.EmitEvent: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -256,6 +281,7 @@ export type AirbagPlugin = {
 export type AirbagPluginAccounts = {
   asset: ReturnType<typeof getAssetCodec> & SelfFetchFunctions<AssetArgs, Asset>;
   config: ReturnType<typeof getConfigCodec> & SelfFetchFunctions<ConfigArgs, Config>;
+  vault: ReturnType<typeof getVaultCodec> & SelfFetchFunctions<VaultArgs, Vault>;
 };
 
 export type AirbagPluginInstructions = {
@@ -291,13 +317,21 @@ export type AirbagPluginInstructions = {
     input: SetVolatilityInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getSetVolatilityInstruction> & SelfPlanAndSendFunctions;
+  initializeVault: (
+    input: InitializeVaultInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getInitializeVaultInstruction> & SelfPlanAndSendFunctions;
   emitEvent: (
     input: EmitEventInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getEmitEventInstruction> & SelfPlanAndSendFunctions;
 };
 
-export type AirbagPluginPdas = { asset: typeof findAssetPda; config: typeof findConfigPda };
+export type AirbagPluginPdas = {
+  asset: typeof findAssetPda;
+  config: typeof findConfigPda;
+  vault: typeof findVaultPda;
+};
 
 export type AirbagPluginRequirements = ClientWithRpc<GetAccountInfoApi & GetMultipleAccountsApi> &
   ClientWithTransactionPlanning &
@@ -312,6 +346,7 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
         accounts: {
           asset: addSelfFetchFunctions(client, getAssetCodec()),
           config: addSelfFetchFunctions(client, getConfigCodec()),
+          vault: addSelfFetchFunctions(client, getVaultCodec()),
         },
         instructions: {
           placeholder: (input, instructionConfig) =>
@@ -370,6 +405,13 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               })
             ),
+          initializeVault: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getInitializeVaultInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
           emitEvent: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
@@ -385,6 +427,10 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
             }),
           config: (pdaConfig) =>
             findConfigPda({ programAddress: pdaConfig?.programAddress ?? config.programAddress }),
+          vault: (seeds, pdaConfig) =>
+            findVaultPda(seeds, {
+              programAddress: pdaConfig?.programAddress ?? config.programAddress,
+            }),
         },
         identifyAccount: identifyAirbagAccount,
         identifyInstruction: identifyAirbagInstruction,

@@ -20,6 +20,29 @@ delay, 1% minimum distance, 0.10 aUSDC minimum premium, 1,000 aUSDC maximum payo
 The program will remain upgradeable during the hackathon. This skeleton has not
 been deployed and holds no funds.
 
+## Vault initialization (T09)
+
+`initialize_vault(vault_id, mint)` (instruction discriminator `8`) is admin-only.
+Vault `0` is the main vault; vault `1` is the separate DEMO vault. It accepts any
+initialized standard SPL Token mint, with no address or decimal restriction
+(aUSDC on devnet). Token-2022 is not supported.
+
+Accounts, in order: admin (signer, writable, pays rent), Config, vault (writable),
+mint account, custody token account (writable), System program, SPL Token program.
+The instruction payload after the discriminator is `vault_id: u8, mint: Address`;
+the mint argument must match the supplied mint account.
+
+The vault PDA uses `[b"vault", &[vault_id]]`; its custody PDA uses
+`[b"vault_token", &[vault_id]]`, both under the Airbag program. Custody is a
+165-byte SPL Token account with the vault PDA as its token authority. Vault state
+uses discriminator `3` and 155 unpadded bytes: `vault_id`, `mint`, `token_account`,
+`total_shares: u128`, `locked: u64`, `locked_by_asset_side: [[u64; 2]; 4]`, and
+`bump`. All shares and locks start at zero. Assets are indexed SOL, BTC, ETH, DEMO;
+the inner dimension is long/short. Vault value is the live custody token balance,
+not a cached field; premiums can therefore increase it directly. Initializing an
+existing vault fails without resetting its state. Pre-funded, empty System-owned
+PDAs are topped up only to the required rent before allocation and assignment.
+
 ## Pinned toolchain
 
 - Rust **1.99.1**, pinned in the root `rust-toolchain.toml`.

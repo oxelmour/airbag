@@ -9,6 +9,7 @@
 export * from "./addAsset.js";
 export * from "./emitEvent.js";
 export * from "./initializeConfig.js";
+export * from "./initializeVault.js";
 export * from "./pause.js";
 export * from "./placeholder.js";
 export * from "./setKeeper.js";
