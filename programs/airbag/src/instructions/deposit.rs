@@ -167,7 +167,7 @@ pub fn deposit(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     )
 }
 
-fn token_balance(
+pub(super) fn token_balance(
     account: &AccountView,
     mint: &Address,
     authority: &Address,
@@ -202,7 +202,7 @@ fn lp_address_and_bump(vault: &Address, owner: &Address) -> ([u8; 32], u8) {
 }
 
 #[cfg(target_os = "solana")]
-fn validate_pda(account: &AccountView, seeds_with_bump: &[&[u8]]) -> ProgramResult {
+pub(super) fn validate_pda(account: &AccountView, seeds_with_bump: &[&[u8]]) -> ProgramResult {
     let expected = Address::create_program_address(seeds_with_bump, &crate::ID)
         .map_err(|_| ProgramError::InvalidSeeds)?;
     if account.address() != &expected {
@@ -212,7 +212,7 @@ fn validate_pda(account: &AccountView, seeds_with_bump: &[&[u8]]) -> ProgramResu
 }
 
 #[cfg(not(target_os = "solana"))]
-fn validate_pda(account: &AccountView, seeds_with_bump: &[&[u8]]) -> ProgramResult {
+pub(super) fn validate_pda(account: &AccountView, seeds_with_bump: &[&[u8]]) -> ProgramResult {
     let (bump, seeds) = seeds_with_bump
         .split_last()
         .ok_or(ProgramError::InvalidSeeds)?;

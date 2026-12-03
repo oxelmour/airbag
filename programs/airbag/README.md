@@ -68,6 +68,30 @@ The authenticated event self-CPI carries event type `1` followed by
 with little-endian integers. The receiver also writes the type and payload to a
 base64 `Program data:` log. The IDL exposes its payload as `DepositEvent`.
 
+## LP withdrawals (T11)
+
+`withdraw(shares: u128)` (instruction discriminator `10`) burns the signing
+owner's LP shares for `floor(shares * custody_balance / total_shares)` raw token
+units. Accounts, in order: owner (signer, writable, receives position rent), vault
+(writable), LP position (writable), owner token account (writable), vault token
+account (writable), SPL Token program, event authority, Airbag program. The
+destination must belong to the owner and use the vault mint. The validated vault
+PDA signs the SPL Token transfer.
+
+The payout cannot exceed `custody_balance - locked`; an excess returns
+`AirbagError::InsufficientUnlocked` (custom code `6`) without changing balances or
+shares. Locks and per-asset/side exposure remain unchanged. There is no waiting
+period or Config account dependency, so withdrawals work while purchases are
+paused. Zero shares and shares above the owner's balance are rejected; nonzero
+shares redeeming to zero token units may still be burned.
+
+Partial withdrawals decrease both LP shares and total shares. At zero remaining
+shares, all position lamports return to the owner, its data is zeroed and removed,
+and its owner is reset to the System program. Withdraw event type `2` uses the
+same authenticated self-CPI and log encoding as deposits, with
+`vault: Address, owner: Address, amount: u64, shares: u128` exposed in the IDL as
+`WithdrawEvent`.
+
 ## Pinned toolchain
 
 - Rust **1.99.1**, pinned in the root `rust-toolchain.toml`.

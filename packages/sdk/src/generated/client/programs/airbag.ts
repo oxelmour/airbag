@@ -59,6 +59,7 @@ import {
   getSetParamsInstruction,
   getSetVolatilityInstruction,
   getUnpauseInstruction,
+  getWithdrawInstruction,
   parseAddAssetInstruction,
   parseDepositInstruction,
   parseEmitEventInstruction,
@@ -70,6 +71,7 @@ import {
   parseSetParamsInstruction,
   parseSetVolatilityInstruction,
   parseUnpauseInstruction,
+  parseWithdrawInstruction,
   type AddAssetInput,
   type DepositInput,
   type EmitEventInput,
@@ -86,12 +88,14 @@ import {
   type ParsedSetParamsInstruction,
   type ParsedSetVolatilityInstruction,
   type ParsedUnpauseInstruction,
+  type ParsedWithdrawInstruction,
   type PauseInput,
   type PlaceholderInput,
   type SetKeeperInput,
   type SetParamsInput,
   type SetVolatilityInput,
   type UnpauseInput,
+  type WithdrawInput,
 } from "../instructions/index.js";
 import { findAssetPda, findConfigPda, findLpPositionPda, findVaultPda } from "../pdas/index.js";
 
@@ -138,6 +142,7 @@ export enum AirbagInstruction {
   SetVolatility,
   InitializeVault,
   Deposit,
+  Withdraw,
   EmitEvent,
 }
 
@@ -175,6 +180,9 @@ export function identifyAirbagInstruction(
   if (containsBytes(data, getU8Encoder().encode(9), 0)) {
     return AirbagInstruction.Deposit;
   }
+  if (containsBytes(data, getU8Encoder().encode(10), 0)) {
+    return AirbagInstruction.Withdraw;
+  }
   if (containsBytes(data, getU8Encoder().encode(228), 0)) {
     return AirbagInstruction.EmitEvent;
   }
@@ -203,6 +211,7 @@ export type ParsedAirbagInstruction<
       instructionType: AirbagInstruction.InitializeVault;
     } & ParsedInitializeVaultInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.Deposit } & ParsedDepositInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.Withdraw } & ParsedWithdrawInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.EmitEvent } & ParsedEmitEventInstruction<TProgram>);
 
 export function parseAirbagInstruction<TProgram extends string>(
@@ -275,6 +284,13 @@ export function parseAirbagInstruction<TProgram extends string>(
       return {
         instructionType: AirbagInstruction.Deposit,
         ...parseDepositInstruction(instruction),
+      };
+    }
+    case AirbagInstruction.Withdraw: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.Withdraw,
+        ...parseWithdrawInstruction(instruction),
       };
     }
     case AirbagInstruction.EmitEvent: {
@@ -350,6 +366,10 @@ export type AirbagPluginInstructions = {
     input: DepositInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getDepositInstruction> & SelfPlanAndSendFunctions;
+  withdraw: (
+    input: WithdrawInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getWithdrawInstruction> & SelfPlanAndSendFunctions;
   emitEvent: (
     input: EmitEventInput,
     config?: { programAddress?: Address | HasAddress }
@@ -447,6 +467,13 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
             addSelfPlanAndSendFunctions(
               client,
               getDepositInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          withdraw: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getWithdrawInstruction(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               })
             ),

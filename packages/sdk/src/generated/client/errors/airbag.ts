@@ -21,9 +21,11 @@ export const AIRBAG_ERROR__UNAUTHORIZED_ADMIN = 0x2; // 2
 export const AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS = 0x3; // 3
 export const AIRBAG_ERROR__UNAUTHORIZED_KEEPER = 0x4; // 4
 export const AIRBAG_ERROR__VAULT_ALREADY_INITIALIZED = 0x5; // 5
+export const AIRBAG_ERROR__INSUFFICIENT_UNLOCKED = 0x6; // 6
 
 export type AirbagError =
   | typeof AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED
+  | typeof AIRBAG_ERROR__INSUFFICIENT_UNLOCKED
   | typeof AIRBAG_ERROR__INVALID_EVENT_AUTHORITY
   | typeof AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS
   | typeof AIRBAG_ERROR__UNAUTHORIZED_ADMIN
@@ -34,6 +36,7 @@ let airbagErrorMessages: Record<AirbagError, string> | undefined;
 if (process.env["NODE_ENV"] !== "production") {
   airbagErrorMessages = {
     [AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED]: `Config account is already initialized`,
+    [AIRBAG_ERROR__INSUFFICIENT_UNLOCKED]: `Withdrawal exceeds unlocked vault funds`,
     [AIRBAG_ERROR__INVALID_EVENT_AUTHORITY]: `Event authority PDA is invalid`,
     [AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS]: `Parameter is outside its allowed bounds`,
     [AIRBAG_ERROR__UNAUTHORIZED_ADMIN]: `Signer is not the Config admin`,

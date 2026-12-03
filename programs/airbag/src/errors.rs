@@ -18,6 +18,8 @@ pub enum AirbagError {
     UnauthorizedKeeper = 4,
     #[error("Vault account is already initialized")]
     VaultAlreadyInitialized = 5,
+    #[error("Withdrawal exceeds unlocked vault funds")]
+    InsufficientUnlocked = 6,
 }
 
 impl From<AirbagError> for ProgramError {

@@ -6,12 +6,14 @@ mod asset;
 mod deposit;
 mod initialize_config;
 mod initialize_vault;
+mod withdraw;
 
 pub use admin::{pause, set_keeper, set_params, unpause};
 pub use asset::{add_asset, set_volatility};
 pub use deposit::deposit;
 pub use initialize_config::initialize_config;
 pub use initialize_vault::initialize_vault;
+pub use withdraw::withdraw;
 
 /// Placeholder ABI only; not part of the final insurance interface.
 #[repr(C, u8)]
@@ -99,6 +101,17 @@ pub enum AirbagInstruction {
     #[codama(account(name = "event_authority"))]
     #[codama(account(name = "airbag_program"))]
     Deposit { amount: u64 } = 9,
+
+    /// Burn LP shares for unlocked custody tokens at the current vault value.
+    #[codama(account(name = "owner", signer, writable))]
+    #[codama(account(name = "vault", writable))]
+    #[codama(account(name = "lp_position", writable))]
+    #[codama(account(name = "owner_token_account", writable))]
+    #[codama(account(name = "vault_token_account", writable))]
+    #[codama(account(name = "token_program"))]
+    #[codama(account(name = "event_authority"))]
+    #[codama(account(name = "airbag_program"))]
+    Withdraw { shares: u128 } = 10,
 
     /// Internal self-CPI receiver, following the official template.
     #[codama(account(name = "event_authority", signer))]
