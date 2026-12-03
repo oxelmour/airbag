@@ -3,6 +3,9 @@ export const SDK_PACKAGE = "@airbag/sdk";
 
 export * from "./generated/client/index.js";
 
+export { defaultLimit, distanceBps, quotePremium } from "./premium.js";
+export type { PremiumQuote, QuotePremiumInput } from "./premium.js";
+
 export {
   COVERED_ASSETS,
   JUPITER_LIQ_PRICE_SOURCE,
