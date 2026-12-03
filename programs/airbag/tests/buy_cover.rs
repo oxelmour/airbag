@@ -284,7 +284,7 @@ fn real_asset_rejects_a_window_below_fifteen_minutes_at_buy_level() {
     );
     assert_eq!(
         result.error_code,
-        Some(airbag::errors::AirbagError::WindowOutOfBounds as u32),
+        Some(airbag::errors::AirbagError::WindowOutOfRange as u32),
         "error={:?}; logs={:?}",
         result.transaction_error,
         result.logs
@@ -428,6 +428,217 @@ fn demo_cover_accepts_five_minute_window_and_reads_latest_tape_entry() {
         i64::from_le_bytes(cover_account.data[99..107].try_into().unwrap())
             - i64::from_le_bytes(cover_account.data[91..99].try_into().unwrap()),
         300
+    );
+}
+
+#[test]
+fn paused_config_rejects_cover_purchase_with_paused_error() {
+    let mut fixture = Fixture::new();
+    let mut config = fixture.svm.get_account(&fixture.config).unwrap();
+    config.data[97] = 1;
+    fixture.svm.set_account(fixture.config, config).unwrap();
+
+    assert_buy_error(
+        &mut fixture,
+        60,
+        0,
+        14_250_000_000,
+        14_400,
+        100_000_000,
+        airbag::errors::AirbagError::Paused,
+    );
+}
+
+#[test]
+fn stale_oracle_prices_reject_cover_purchase_with_stale_price_error() {
+    let mut fixture = Fixture::new();
+    let stale_ts = TEST_TS - 200;
+    for address in [fixture.pyth, fixture.chainlink] {
+        let mut oracle = fixture.svm.get_account(&address).unwrap();
+        let timestamp_offset = if address == fixture.pyth { 93 } else { 208 };
+        oracle.data[timestamp_offset..timestamp_offset + 8]
+            .copy_from_slice(&stale_ts.to_le_bytes());
+        fixture.svm.set_account(address, oracle).unwrap();
+    }
+
+    assert_buy_error(
+        &mut fixture,
+        61,
+        0,
+        14_250_000_000,
+        14_400,
+        100_000_000,
+        airbag::errors::AirbagError::StalePrice,
+    );
+}
+
+#[test]
+fn limit_closer_than_configured_distance_is_rejected() {
+    let mut fixture = Fixture::new();
+    assert_buy_error(
+        &mut fixture,
+        62,
+        0,
+        14_900_000_000,
+        14_400,
+        100_000_000,
+        airbag::errors::AirbagError::LimitTooClose,
+    );
+}
+
+#[test]
+fn limit_on_wrong_side_of_spot_is_rejected() {
+    let mut fixture = Fixture::new();
+    assert_buy_error(
+        &mut fixture,
+        63,
+        0,
+        15_100_000_000,
+        14_400,
+        100_000_000,
+        airbag::errors::AirbagError::LimitWrongSide,
+    );
+}
+
+#[test]
+fn oracle_window_below_configured_range_is_rejected() {
+    let mut fixture = Fixture::new();
+    assert_buy_error(
+        &mut fixture,
+        64,
+        0,
+        14_250_000_000,
+        899,
+        100_000_000,
+        airbag::errors::AirbagError::WindowOutOfRange,
+    );
+}
+
+#[test]
+fn payout_above_configured_maximum_is_rejected() {
+    let mut fixture = Fixture::new();
+    assert_buy_error(
+        &mut fixture,
+        65,
+        0,
+        14_250_000_000,
+        14_400,
+        1_000_000_001,
+        airbag::errors::AirbagError::PayoutTooLarge,
+    );
+}
+
+#[test]
+fn zero_payout_is_rejected() {
+    let mut fixture = Fixture::new();
+    assert_buy_error(
+        &mut fixture,
+        66,
+        0,
+        14_250_000_000,
+        14_400,
+        0,
+        airbag::errors::AirbagError::PayoutZero,
+    );
+}
+
+#[test]
+fn payout_over_per_asset_side_exposure_cap_is_rejected() {
+    let mut fixture = Fixture::new();
+    assert_buy_error(
+        &mut fixture,
+        67,
+        0,
+        14_250_000_000,
+        14_400,
+        250_000_001,
+        airbag::errors::AirbagError::ExposureCapExceeded,
+    );
+}
+
+#[test]
+fn purchase_that_would_make_vault_insolvent_is_rejected() {
+    let mut fixture = Fixture::new();
+    let mut vault = fixture.svm.get_account(&fixture.vault).unwrap();
+    vault.data[82..90].copy_from_slice(&950_000_001_u64.to_le_bytes());
+    fixture.svm.set_account(fixture.vault, vault).unwrap();
+
+    assert_buy_error(
+        &mut fixture,
+        68,
+        0,
+        14_250_000_000,
+        14_400,
+        100_000_000,
+        airbag::errors::AirbagError::VaultInsolvent,
+    );
+}
+
+#[test]
+fn asset_configured_for_another_vault_is_rejected() {
+    let mut fixture = Fixture::new();
+    let mut asset = fixture.svm.get_account(&fixture.asset).unwrap();
+    asset.data[3..35].copy_from_slice(Pubkey::new_unique().as_ref());
+    fixture.svm.set_account(fixture.asset, asset).unwrap();
+
+    assert_buy_error(
+        &mut fixture,
+        69,
+        0,
+        14_250_000_000,
+        14_400,
+        100_000_000,
+        airbag::errors::AirbagError::AssetVaultMismatch,
+    );
+}
+
+#[test]
+fn purchase_at_exposure_cap_succeeds_and_one_base_unit_over_fails() {
+    let mut at_cap = Fixture::new();
+    let exact_cap = at_cap.buy_instruction(70, 0, 14_250_000_000, 14_400, 250_000_000, u64::MAX);
+    let result = send_transaction(
+        &mut at_cap.svm,
+        &at_cap.payer,
+        &[exact_cap],
+        &[&at_cap.buyer],
+    );
+    assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+
+    let mut over_cap = Fixture::new();
+    assert_buy_error(
+        &mut over_cap,
+        71,
+        0,
+        14_250_000_000,
+        14_400,
+        250_000_001,
+        airbag::errors::AirbagError::ExposureCapExceeded,
+    );
+}
+
+fn assert_buy_error(
+    fixture: &mut Fixture,
+    nonce: u64,
+    side: u8,
+    limit: u64,
+    window_secs: u64,
+    payout: u64,
+    expected: airbag::errors::AirbagError,
+) {
+    let instruction = fixture.buy_instruction(nonce, side, limit, window_secs, payout, u64::MAX);
+    let result = send_transaction(
+        &mut fixture.svm,
+        &fixture.payer,
+        &[instruction],
+        &[&fixture.buyer],
+    );
+    let expected_code = expected.clone() as u32;
+    assert_eq!(
+        result.error_code,
+        Some(expected_code),
+        "expected {expected:?}; error={:?}; logs={:?}",
+        result.transaction_error,
+        result.logs
     );
 }
 

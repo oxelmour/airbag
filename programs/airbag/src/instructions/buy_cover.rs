@@ -32,7 +32,6 @@ use crate::{
 };
 
 const BUY_COVER_DATA_LEN: usize = 8 + 1 + 8 + 8 + 8 + 8;
-const MIN_DEMO_WINDOW_SECS: u64 = 300;
 const CONFIG_ADDRESS_AND_BUMP: ([u8; 32], u8) =
     ed25519::derive_program_address(&[CONFIG_SEED], crate::ID.as_array());
 
@@ -48,8 +47,11 @@ pub fn buy_cover(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     let window_secs = read_u64(data, 17);
     let payout = read_u64(data, 25);
     let max_premium = read_u64(data, 33);
-    if side > 1 || limit == 0 || payout == 0 {
+    if side > 1 || limit == 0 {
         return Err(ProgramError::InvalidInstructionData);
+    }
+    if payout == 0 {
+        return Err(AirbagError::PayoutZero.into());
     }
 
     let [buyer, config_account, asset_account, vault_account, cover_account, buyer_token, custody, pyth_account, chainlink_account, tape_account, system_program, token_program, event_authority, program] =
@@ -91,7 +93,7 @@ pub fn buy_cover(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
 
     let config = load_config(config_account)?;
     if config.paused {
-        return Err(AirbagError::PurchasesPaused.into());
+        return Err(AirbagError::Paused.into());
     }
     let asset = load_asset(asset_account)?;
     let expected_vault_id = match asset.kind {
@@ -100,33 +102,32 @@ pub fn buy_cover(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
         _ => return Err(ProgramError::InvalidAccountData),
     };
     let min_window_secs = if asset.kind == DEMO_KIND {
+        if window_secs != config.demo_window_secs {
+            return Err(AirbagError::WindowOutOfRange.into());
+        }
         config.demo_window_secs
     } else {
+        if !(config.min_window_secs..=config.max_window_secs).contains(&window_secs)
+            || !(MIN_WINDOW_SECS..=MAX_WINDOW_SECS).contains(&window_secs)
+        {
+            return Err(AirbagError::WindowOutOfRange.into());
+        }
         config.min_window_secs
     };
-    let product_min_window_secs = if asset.kind == DEMO_KIND {
-        MIN_DEMO_WINDOW_SECS
-    } else {
-        MIN_WINDOW_SECS
-    };
-    if window_secs < product_min_window_secs
-        || window_secs < min_window_secs
-        || window_secs > config.max_window_secs
-        || window_secs > MAX_WINDOW_SECS
-    {
-        return Err(AirbagError::WindowOutOfBounds.into());
+    if payout > config.max_payout {
+        return Err(AirbagError::PayoutTooLarge.into());
     }
-    if payout > config.max_payout || asset.asset_id >= 4 {
+    if asset.asset_id >= 4 {
         return Err(ProgramError::InvalidArgument);
     }
     if asset.vault != *vault_account.address() {
-        return Err(ProgramError::InvalidAccountData);
+        return Err(AirbagError::AssetVaultMismatch.into());
     }
     let mut vault = load_vault(vault_account)?;
     if vault.vault_id != expected_vault_id {
-        return Err(ProgramError::InvalidAccountData);
+        return Err(AirbagError::AssetVaultMismatch.into());
     }
-    if custody.address() != &vault.token_account || asset.vault != *vault_account.address() {
+    if custody.address() != &vault.token_account {
         return Err(ProgramError::InvalidAccountData);
     }
     if !cover_account.owned_by(&SYSTEM_PROGRAM_ID) {
@@ -182,15 +183,12 @@ pub fn buy_cover(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     if buyer_token.address() == custody.address() {
         return Err(ProgramError::InvalidArgument);
     }
-    let new_vault_value = vault_value
-        .checked_add(premium)
-        .ok_or(ProgramError::ArithmeticOverflow)?;
     let asset_side =
         &mut vault.locked_by_asset_side[usize::from(asset.asset_id)][usize::from(side)];
     let new_asset_side = asset_side
         .checked_add(payout)
         .ok_or(ProgramError::ArithmeticOverflow)?;
-    let exposure_limit = u128::from(new_vault_value)
+    let exposure_limit = u128::from(vault_value)
         .checked_mul(u128::from(config.exposure_cap_bps))
         .and_then(|value| value.checked_div(10_000))
         .and_then(|value| u64::try_from(value).ok())
@@ -198,13 +196,14 @@ pub fn buy_cover(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     if new_asset_side > exposure_limit {
         return Err(AirbagError::ExposureCapExceeded.into());
     }
-    vault.locked = vault
+    let new_locked = vault
         .locked
         .checked_add(payout)
         .ok_or(ProgramError::ArithmeticOverflow)?;
-    if vault.locked > new_vault_value {
-        return Err(AirbagError::ExposureCapExceeded.into());
+    if new_locked > vault_value {
+        return Err(AirbagError::VaultInsolvent.into());
     }
+    vault.locked = new_locked;
     *asset_side = new_asset_side;
 
     let start_ts = now
@@ -345,7 +344,7 @@ fn oracle_spot(
         (Some(pyth), Some(chainlink)) if pyth.publish_ts >= chainlink.publish_ts => Ok(pyth),
         (Some(_), Some(chainlink)) => Ok(chainlink),
         (Some(price), None) | (None, Some(price)) => Ok(price),
-        (None, None) => Err(AirbagError::StaleOracle.into()),
+        (None, None) => Err(AirbagError::StalePrice.into()),
     }
 }
 
@@ -369,7 +368,7 @@ fn demo_tape_price(
     let data = tape_account.try_borrow()?;
     let tape = PriceTape::read_from(&data)?;
     if tape.asset_id != asset.asset_id || tape.count == 0 {
-        return Err(AirbagError::StaleOracle.into());
+        return Err(AirbagError::StalePrice.into());
     }
     let index = if tape.head == 0 {
         PRICE_TAPE_CAPACITY - 1
@@ -397,7 +396,7 @@ fn demo_tape_price(
             .map_err(|_| ProgramError::InvalidAccountData)?,
     ));
     if entry[12] != SOURCE_DEMO || value == 0 || !is_fresh(publish_ts, now, max_staleness) {
-        return Err(AirbagError::StaleOracle.into());
+        return Err(AirbagError::StalePrice.into());
     }
     Ok(Price {
         value,
@@ -416,14 +415,17 @@ fn is_fresh(publish_ts: i64, now: i64, max_staleness: i64) -> bool {
 
 fn validate_limit(spot: u64, limit: u64, side: u8, min_distance_bps: u16) -> ProgramResult {
     if spot == 0 {
-        return Err(AirbagError::StaleOracle.into());
+        return Err(AirbagError::StalePrice.into());
+    }
+    if (side == 0 && limit >= spot) || (side == 1 && limit <= spot) {
+        return Err(AirbagError::LimitWrongSide.into());
     }
     let distance = if side == 0 {
         spot.checked_sub(limit)
     } else {
         limit.checked_sub(spot)
     }
-    .ok_or(AirbagError::LimitTooClose)?;
+    .ok_or(AirbagError::LimitWrongSide)?;
     let required = u128::from(spot)
         .checked_mul(u128::from(min_distance_bps))
         .ok_or(ProgramError::ArithmeticOverflow)?;

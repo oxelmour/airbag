@@ -1020,6 +1020,54 @@
         "kind": "errorNode",
         "message": "Limit must be at least the configured distance on the selected side",
         "name": "limitTooClose"
+      },
+      {
+        "code": 24,
+        "kind": "errorNode",
+        "message": "Cover purchases are paused",
+        "name": "paused"
+      },
+      {
+        "code": 25,
+        "kind": "errorNode",
+        "message": "Oracle price is stale, future-dated, or unavailable",
+        "name": "stalePrice"
+      },
+      {
+        "code": 26,
+        "kind": "errorNode",
+        "message": "Limit is on the wrong side of the spot price",
+        "name": "limitWrongSide"
+      },
+      {
+        "code": 27,
+        "kind": "errorNode",
+        "message": "Cover window is outside the allowed range",
+        "name": "windowOutOfRange"
+      },
+      {
+        "code": 28,
+        "kind": "errorNode",
+        "message": "Payout exceeds the configured maximum",
+        "name": "payoutTooLarge"
+      },
+      {
+        "code": 29,
+        "kind": "errorNode",
+        "message": "Payout must be greater than zero",
+        "name": "payoutZero"
+      },
+      {
+        "code": 30,
+        "kind": "errorNode",
+        "message": "Locked payouts would exceed the vault balance",
+        "name": "vaultInsolvent"
+      },
+      {
+        "code": 31,
+        "kind": "errorNode",
+        "message": "Asset and vault do not match",
+        "name": "assetVaultMismatch"
       }
     ],
     "instructions": [

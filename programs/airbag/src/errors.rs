@@ -54,6 +54,22 @@ pub enum AirbagError {
     StaleOracle = 22,
     #[error("Limit must be at least the configured distance on the selected side")]
     LimitTooClose = 23,
+    #[error("Cover purchases are paused")]
+    Paused = 24,
+    #[error("Oracle price is stale, future-dated, or unavailable")]
+    StalePrice = 25,
+    #[error("Limit is on the wrong side of the spot price")]
+    LimitWrongSide = 26,
+    #[error("Cover window is outside the allowed range")]
+    WindowOutOfRange = 27,
+    #[error("Payout exceeds the configured maximum")]
+    PayoutTooLarge = 28,
+    #[error("Payout must be greater than zero")]
+    PayoutZero = 29,
+    #[error("Locked payouts would exceed the vault balance")]
+    VaultInsolvent = 30,
+    #[error("Asset and vault do not match")]
+    AssetVaultMismatch = 31,
 }
 
 impl From<AirbagError> for ProgramError {
