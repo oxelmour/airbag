@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "packageManager": "pnpm@11.29.0",
   "scripts": {
+    "gen": "node packages/sdk/scripts/generate-client.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r run typecheck",

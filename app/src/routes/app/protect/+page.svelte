@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { AIRBAG_PROGRAM_ADDRESS } from "@airbag/sdk";
   import { Button } from "$lib/components/ui/button";
   import { Card } from "$lib/components/ui/card";
   import { Meter } from "$lib/components/ui/meter";
@@ -16,6 +17,14 @@
     Pick a market, a limit and a window. Airbag quotes the premium on-chain; buying
     a cover is a later ticket. This page is a scaffold.
   </p>
+  <a
+    class="mt-3 inline-flex text-sm underline"
+    href={`https://explorer.solana.com/address/${AIRBAG_PROGRAM_ADDRESS}?cluster=devnet`}
+    target="_blank"
+    rel="noreferrer"
+  >
+    View Airbag program on Devnet
+  </a>
 </section>
 
 <div class="grid gap-4 md:grid-cols-2">

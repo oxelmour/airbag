@@ -1,7 +1,7 @@
-// Placeholder for the shared Airbag SDK (Codama client, PDA helpers, premium math,
-// DEX adapters). Implemented by later tickets; this file keeps the package
-// typecheckable and testable.
+// Shared SDK entrypoint. Regenerate the Codama client with `pnpm gen` from the repo root.
 export const SDK_PACKAGE = "@airbag/sdk";
+
+export * from "./generated/client/index.js";
 
 export {
   COVERED_ASSETS,

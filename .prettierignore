@@ -8,3 +8,4 @@ docs
 .kiro
 design
 .env.example
+packages/sdk/src/generated/**
