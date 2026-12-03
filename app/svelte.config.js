@@ -5,7 +5,9 @@ import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 const config = {
   preprocess: vitePreprocess(),
   kit: {
-    adapter: adapter(),
+    // Pin the Vercel runtime: adapter-vercel 5.10.3 rejects local builds on
+    // Node 24, while the repo engines ask for Node >= 24.
+    adapter: adapter({ runtime: "nodejs22.x" }),
   },
 };
 
