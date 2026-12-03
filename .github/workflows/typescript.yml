@@ -1,0 +1,35 @@
+name: TypeScript
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  typescript:
+    name: typecheck, test, format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm 11.29.0
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.29.0
+
+      - name: Install Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Format check
+        run: pnpm format:check

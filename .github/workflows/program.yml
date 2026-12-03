@@ -1,0 +1,59 @@
+name: Program
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  program:
+    name: build-sbf, test, clippy
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: programs/airbag
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.99.1"
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            programs/airbag/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('programs/airbag/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Install Solana CLI 4.1.2
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+          # GITHUB_PATH only applies to later steps, so export here too.
+          export PATH="$HOME/.local/share/solana/install/active_release/bin:$PATH"
+          solana --version
+          cargo build-sbf --version
+
+      - name: Cache platform tools
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/solana
+          key: ${{ runner.os }}-platform-tools-v1.54
+          restore-keys: |
+            ${{ runner.os }}-platform-tools-
+
+      # Default build is SBPF v0, which is what the LiteSVM tests load.
+      # Deploy builds use --arch v3 (SIMD-0500); see AGENTS.md.
+      - name: Build SBF
+        run: cargo build-sbf
+
+      - name: Test
+        run: cargo test
+
+      - name: Clippy
+        run: cargo clippy -- -D warnings
