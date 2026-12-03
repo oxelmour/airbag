@@ -22,8 +22,11 @@ codama = "=0.7.2"
 serde_json = "=1.0.154"
 
 [dev-dependencies]
+base64 = "=0.22.1"
 litesvm = "=0.16.0"
 solana-sdk = "=4.0.1"
+solana-system-interface = { version = "=3.2.0", features = ["bincode"] }
+serde_json = "=1.0.154"
 
 [lints.rust]
 unused_imports = "deny"
