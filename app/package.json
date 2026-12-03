@@ -3,6 +3,7 @@
     "@airbag/sdk": "workspace:*",
     "@fontsource/geist-mono": "^5.3.0",
     "@fontsource/geist-sans": "^5.3.0",
+    "@lucide/svelte": "^1.85.0",
     "bits-ui": "^2.22.0",
     "clsx": "^2.1.1",
     "layerchart": "^2.15.0",
