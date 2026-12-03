@@ -34,6 +34,12 @@ pub enum AirbagError {
     InvalidOraclePrice = 12,
     #[error("Oracle price overflows USD x 1e8")]
     OraclePriceOverflow = 13,
+    #[error("Oracle account does not match the asset")]
+    InvalidOracleAccount = 14,
+    #[error("No newer oracle prices were appended")]
+    NothingNew = 15,
+    #[error("Price tape account is already initialized")]
+    TapeAlreadyInitialized = 16,
 }
 
 impl From<AirbagError> for ProgramError {

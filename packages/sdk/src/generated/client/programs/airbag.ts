@@ -37,6 +37,7 @@ import {
   getAssetCodec,
   getConfigCodec,
   getLpPositionCodec,
+  getPriceTapeCodec,
   getVaultCodec,
   type Asset,
   type AssetArgs,
@@ -44,6 +45,8 @@ import {
   type ConfigArgs,
   type LpPosition,
   type LpPositionArgs,
+  type PriceTape,
+  type PriceTapeArgs,
   type Vault,
   type VaultArgs,
 } from "../accounts/index.js";
@@ -51,8 +54,11 @@ import {
   getAddAssetInstruction,
   getDepositInstruction,
   getEmitEventInstruction,
+  getGrowTapeInstruction,
   getInitializeConfigInstruction,
   getInitializeVaultInstruction,
+  getInitTapeInstruction,
+  getObserveInstruction,
   getPauseInstruction,
   getPlaceholderInstruction,
   getSetKeeperInstruction,
@@ -63,8 +69,11 @@ import {
   parseAddAssetInstruction,
   parseDepositInstruction,
   parseEmitEventInstruction,
+  parseGrowTapeInstruction,
   parseInitializeConfigInstruction,
   parseInitializeVaultInstruction,
+  parseInitTapeInstruction,
+  parseObserveInstruction,
   parsePauseInstruction,
   parsePlaceholderInstruction,
   parseSetKeeperInstruction,
@@ -75,13 +84,19 @@ import {
   type AddAssetInput,
   type DepositInput,
   type EmitEventInput,
+  type GrowTapeInput,
   type InitializeConfigInput,
   type InitializeVaultInput,
+  type InitTapeInput,
+  type ObserveInput,
   type ParsedAddAssetInstruction,
   type ParsedDepositInstruction,
   type ParsedEmitEventInstruction,
+  type ParsedGrowTapeInstruction,
   type ParsedInitializeConfigInstruction,
   type ParsedInitializeVaultInstruction,
+  type ParsedInitTapeInstruction,
+  type ParsedObserveInstruction,
   type ParsedPauseInstruction,
   type ParsedPlaceholderInstruction,
   type ParsedSetKeeperInstruction,
@@ -97,7 +112,13 @@ import {
   type UnpauseInput,
   type WithdrawInput,
 } from "../instructions/index.js";
-import { findAssetPda, findConfigPda, findLpPositionPda, findVaultPda } from "../pdas/index.js";
+import {
+  findAssetPda,
+  findConfigPda,
+  findLpPositionPda,
+  findPriceTapePda,
+  findVaultPda,
+} from "../pdas/index.js";
 
 export const AIRBAG_PROGRAM_ADDRESS =
   "DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB" as Address<"DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB">;
@@ -106,6 +127,7 @@ export enum AirbagAccount {
   Asset,
   Config,
   LpPosition,
+  PriceTape,
   Vault,
 }
 
@@ -121,6 +143,9 @@ export function identifyAirbagAccount(
   }
   if (containsBytes(data, getU8Encoder().encode(4), 0)) {
     return AirbagAccount.LpPosition;
+  }
+  if (containsBytes(data, getU8Encoder().encode(5), 0)) {
+    return AirbagAccount.PriceTape;
   }
   if (containsBytes(data, getU8Encoder().encode(3), 0)) {
     return AirbagAccount.Vault;
@@ -143,6 +168,9 @@ export enum AirbagInstruction {
   InitializeVault,
   Deposit,
   Withdraw,
+  InitTape,
+  GrowTape,
+  Observe,
   EmitEvent,
 }
 
@@ -183,6 +211,15 @@ export function identifyAirbagInstruction(
   if (containsBytes(data, getU8Encoder().encode(10), 0)) {
     return AirbagInstruction.Withdraw;
   }
+  if (containsBytes(data, getU8Encoder().encode(11), 0)) {
+    return AirbagInstruction.InitTape;
+  }
+  if (containsBytes(data, getU8Encoder().encode(13), 0)) {
+    return AirbagInstruction.GrowTape;
+  }
+  if (containsBytes(data, getU8Encoder().encode(12), 0)) {
+    return AirbagInstruction.Observe;
+  }
   if (containsBytes(data, getU8Encoder().encode(228), 0)) {
     return AirbagInstruction.EmitEvent;
   }
@@ -212,6 +249,9 @@ export type ParsedAirbagInstruction<
     } & ParsedInitializeVaultInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.Deposit } & ParsedDepositInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.Withdraw } & ParsedWithdrawInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.InitTape } & ParsedInitTapeInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.GrowTape } & ParsedGrowTapeInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.Observe } & ParsedObserveInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.EmitEvent } & ParsedEmitEventInstruction<TProgram>);
 
 export function parseAirbagInstruction<TProgram extends string>(
@@ -293,6 +333,27 @@ export function parseAirbagInstruction<TProgram extends string>(
         ...parseWithdrawInstruction(instruction),
       };
     }
+    case AirbagInstruction.InitTape: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.InitTape,
+        ...parseInitTapeInstruction(instruction),
+      };
+    }
+    case AirbagInstruction.GrowTape: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.GrowTape,
+        ...parseGrowTapeInstruction(instruction),
+      };
+    }
+    case AirbagInstruction.Observe: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.Observe,
+        ...parseObserveInstruction(instruction),
+      };
+    }
     case AirbagInstruction.EmitEvent: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -322,6 +383,7 @@ export type AirbagPluginAccounts = {
   config: ReturnType<typeof getConfigCodec> & SelfFetchFunctions<ConfigArgs, Config>;
   lpPosition: ReturnType<typeof getLpPositionCodec> &
     SelfFetchFunctions<LpPositionArgs, LpPosition>;
+  priceTape: ReturnType<typeof getPriceTapeCodec> & SelfFetchFunctions<PriceTapeArgs, PriceTape>;
   vault: ReturnType<typeof getVaultCodec> & SelfFetchFunctions<VaultArgs, Vault>;
 };
 
@@ -370,6 +432,18 @@ export type AirbagPluginInstructions = {
     input: WithdrawInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getWithdrawInstruction> & SelfPlanAndSendFunctions;
+  initTape: (
+    input: InitTapeInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getInitTapeInstruction> & SelfPlanAndSendFunctions;
+  growTape: (
+    input: GrowTapeInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getGrowTapeInstruction> & SelfPlanAndSendFunctions;
+  observe: (
+    input: ObserveInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getObserveInstruction> & SelfPlanAndSendFunctions;
   emitEvent: (
     input: EmitEventInput,
     config?: { programAddress?: Address | HasAddress }
@@ -380,6 +454,7 @@ export type AirbagPluginPdas = {
   asset: typeof findAssetPda;
   config: typeof findConfigPda;
   lpPosition: typeof findLpPositionPda;
+  priceTape: typeof findPriceTapePda;
   vault: typeof findVaultPda;
 };
 
@@ -397,6 +472,7 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
           asset: addSelfFetchFunctions(client, getAssetCodec()),
           config: addSelfFetchFunctions(client, getConfigCodec()),
           lpPosition: addSelfFetchFunctions(client, getLpPositionCodec()),
+          priceTape: addSelfFetchFunctions(client, getPriceTapeCodec()),
           vault: addSelfFetchFunctions(client, getVaultCodec()),
         },
         instructions: {
@@ -477,6 +553,27 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               })
             ),
+          initTape: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getInitTapeInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          growTape: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getGrowTapeInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          observe: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getObserveInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
           emitEvent: (input, instructionConfig) =>
             addSelfPlanAndSendFunctions(
               client,
@@ -494,6 +591,10 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
             findConfigPda({ programAddress: pdaConfig?.programAddress ?? config.programAddress }),
           lpPosition: (seeds, pdaConfig) =>
             findLpPositionPda(seeds, {
+              programAddress: pdaConfig?.programAddress ?? config.programAddress,
+            }),
+          priceTape: (seeds, pdaConfig) =>
+            findPriceTapePda(seeds, {
               programAddress: pdaConfig?.programAddress ?? config.programAddress,
             }),
           vault: (seeds, pdaConfig) =>

@@ -15,6 +15,7 @@ const CHAINLINK_TRANSMISSIONS_LEN: usize = 248;
 pub enum PriceSource {
     Pyth,
     Chainlink,
+    Demo,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,4 +1,4 @@
-use base64::{engine::general_purpose::STANDARD, Engine};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use litesvm::LiteSVM;
 use solana_sdk::{
     account::Account,
@@ -21,6 +21,7 @@ pub struct TransactionOutcome {
     pub inner_instruction_data: Vec<Vec<u8>>,
     pub error_code: Option<u32>,
     pub transaction_error: Option<TransactionError>,
+    pub compute_units_consumed: u64,
 }
 
 /// Creates a LiteSVM instance with the built Airbag program loaded.
@@ -204,6 +205,10 @@ pub fn send_transaction(
     let signers = std::iter::once(payer)
         .chain(additional_signers.iter().copied())
         .collect::<Vec<_>>();
+    // A fresh blockhash per transaction, so sending the same instruction
+    // twice in a row (a second observe, repeated grow_tape calls) is not
+    // rejected as a duplicate transaction.
+    svm.expire_blockhash();
     let transaction = Transaction::new_signed_with_payer(
         instructions,
         Some(&payer.pubkey()),
@@ -228,6 +233,7 @@ pub fn send_transaction(
             .collect(),
         error_code,
         transaction_error,
+        compute_units_consumed: metadata.compute_units_consumed,
     }
 }
 

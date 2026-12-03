@@ -27,6 +27,9 @@ pub fn process_instruction(
         8 => crate::instructions::initialize_vault(accounts, payload),
         9 => crate::instructions::deposit(accounts, payload),
         10 => crate::instructions::withdraw(accounts, payload),
+        11 => crate::instructions::init_tape(accounts, payload),
+        12 => crate::instructions::observe(accounts, payload),
+        13 => crate::instructions::grow_tape(accounts, payload),
         228 => receive_event(accounts, data),
         _ => Err(ProgramError::InvalidInstructionData),
     }
