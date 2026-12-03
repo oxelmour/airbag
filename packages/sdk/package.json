@@ -6,7 +6,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "generate:golden-vectors": "node scripts/generate-golden-vectors.mjs"
+    "generate:golden-vectors": "node scripts/generate-golden-vectors.mjs",
+    "capture:oracle-fixtures": "node scripts/capture-oracle-fixtures.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

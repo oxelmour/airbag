@@ -1,0 +1,19 @@
+{
+  "oracle": "chainlink",
+  "asset": "ETH",
+  "address": "669U43LNHx7LsVj95uYksnhXUfWKDsdzVqev3V4Jpw3P",
+  "owner": "HEvSKofvBgfaexv23kMabbYqxasxU3mQ4ibBMEmJWHny",
+  "lamports": 2616961,
+  "data_base64": "YLNFQoCBSXUCAWQUUYa2ANnUYYrbqZcNlEBTsnm1vMbAD/Shxwnxadi/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABL76H/aZ8s+yNqjDDxSUtRpOVjTI+KqvJWTlDETtlxC0VUSCAvIFVTRAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAABr74MCAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADNoIUfAAAAACa+EGsAAAAAQP2UiSYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  "captured_at": "2026-12-03T00:56:07.489Z",
+  "reference": {
+    "description": "ETH / USD",
+    "decimals": 8,
+    "latest_round": 42200939,
+    "latest_aggregator_round_id": 257,
+    "slot": "528851149",
+    "timestamp": 1796259366,
+    "answer": "165517000000",
+    "price_decimal": "1655.17000000"
+  }
+}

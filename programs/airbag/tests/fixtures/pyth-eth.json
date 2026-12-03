@@ -1,0 +1,18 @@
+{
+  "oracle": "pyth",
+  "asset": "ETH",
+  "address": "7odryi4WfoMFHtv2eubdMgP1pqQMmdiXSK1N2tqZ2nRH",
+  "owner": "rec2HHDDnjLfj4kE7VyEtFA1HPGQLK33259532cRyHp",
+  "lamports": 1823520,
+  "data_base64": "IvEjY51+9M1lGIS24XZLVN1xIC1Qg8gaYS3iwKfwraOh0yJoYPJtPAH/YUkakxES3fG9gUfNG2QTdfefWCUSbWZUgIdGNP0KzoOnG6EmAAAAr3EpCQAAAAD4////hpQPawAAAACFlA9rAAAAAChIdKkmAAAAgaMnCQAAAABdy4AfAAAAAAA=",
+  "captured_at": "2026-12-03T00:56:07.474Z",
+  "reference": {
+    "feed_id": "0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
+    "price": "165911701379",
+    "conf": "153711023",
+    "exponent": -8,
+    "publish_time": 1796183174,
+    "ema_price": "166051727400",
+    "price_decimal": "1659.11701379"
+  }
+}
