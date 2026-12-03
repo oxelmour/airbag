@@ -1,0 +1,44 @@
+{
+  "_fixture": "Recorded response shape built from the Phoenix fields documented for T33; synthetic values, not fetched live (offline VM). Assumptions: positions carry symbol/basePositionLots/entryPriceUsd, margin.positions is at the response root, subaccounts[0] is cross margin and later subaccounts are isolated, and per-position margin is unavailable so the shared margin field maps to 0. Phoenix liquidationPrice -1 means unavailable and maps to the shared numeric liqPrice value 0.",
+  "snapshot": {
+    "subaccounts": [
+      {
+        "subaccountId": 0,
+        "positions": [
+          {
+            "symbol": "SOL",
+            "basePositionLots": "2500",
+            "entryPriceUsd": "100"
+          },
+          {
+            "symbol": "SOL",
+            "basePositionLots": "-300",
+            "entryPriceUsd": "110"
+          }
+        ]
+      },
+      {
+        "subaccountId": 1,
+        "positions": [
+          {
+            "symbol": "BTC",
+            "basePositionLots": "-12",
+            "entryPriceUsd": "50000"
+          },
+          {
+            "symbol": "DOGE",
+            "basePositionLots": "20000",
+            "entryPriceUsd": "0.4"
+          }
+        ]
+      }
+    ]
+  },
+  "margin": {
+    "positions": {
+      "SOL": { "liquidationPrice": "75" },
+      "BTC": { "liquidationPrice": "57000" },
+      "DOGE": { "liquidationPrice": "-1" }
+    }
+  }
+}
