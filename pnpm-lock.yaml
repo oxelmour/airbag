@@ -26,12 +26,18 @@ importers:
       '@fontsource/geist-sans':
         specifier: ^5.3.0
         version: 5.3.0
+      '@lucasmarkes/hairline':
+        specifier: file:vendor/lucasmarkes-hairline-0.5.1.tgz
+        version: file:app/vendor/lucasmarkes-hairline-0.5.1.tgz
       '@lucide/svelte':
         specifier: ^1.85.0
         version: 1.85.0(svelte@5.59.2)
       '@solana/kit':
         specifier: 8.5.0
         version: 8.5.0(typescript@5.9.3)
+      '@vercel/analytics':
+        specifier: file:vendor/vercel-analytics-2.0.1.tgz
+        version: file:app/vendor/vercel-analytics-2.0.1.tgz(@sveltejs/kit@2.70.4(@sveltejs/vite-plugin-svelte@5.1.1(svelte@5.59.2)(vite@6.4.6(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0)))(svelte@5.59.2)(typescript@5.9.3)(vite@6.4.6(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0)))(svelte@5.59.2)
       bits-ui:
         specifier: ^2.22.0
         version: 2.22.0(@internationalized/date@3.12.4)(@sveltejs/kit@2.70.4(@sveltejs/vite-plugin-svelte@5.1.1(svelte@5.59.2)(vite@6.4.6(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0)))(svelte@5.59.2)(typescript@5.9.3)(vite@6.4.6(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0)))(svelte@5.59.2)
@@ -370,6 +376,15 @@ packages:
 
   '@layerstack/utils@2.0.0-next.19':
     resolution: {integrity: sha512-HyXCEz9pge4rFWklrSgFr3YIwdE1gP8WM6GPetmnKPDfYLF1/oetRFKI9FqiE+dw4brnULGPKJsVhjM3vQfD4A==}
+
+  '@lucasmarkes/hairline@file:app/vendor/lucasmarkes-hairline-0.5.1.tgz':
+    resolution: {integrity: sha512-zjY3bdMC3As/+enKitZ1X+D1HjpesQiAKzG1sbCFsOrb5xIuJEoepkJTBIO4jmFh6JXOQlGGylhV71nr9ipNpQ==, tarball: file:app/vendor/lucasmarkes-hairline-0.5.1.tgz}
+    version: 0.5.1
+    peerDependencies:
+      react: '>=18'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   '@lucide/svelte@1.85.0':
     resolution: {integrity: sha512-PgXHTZaQrr5rmcEkZ4mPGnpSipNa247JfpE1IUdzwVaulg03Sp+eH5CPwVzl6zbazVABSxkKAdUHdx4LsbWHHQ==}
@@ -1129,6 +1144,36 @@ packages:
 
   '@types/node@24.19.4':
     resolution: {integrity: sha512-s04odlR3ksJrLu7QLi+pddkWLD0RmSbcP9KuWn2/ozQKAp/YgwBC/6x9kJj8yAzZnGPfxePm7zm7nysVPCRagw==}
+
+  '@vercel/analytics@file:app/vendor/vercel-analytics-2.0.1.tgz':
+    resolution: {integrity: sha512-MTQG6V9qQrt1tsDeF+2Uoo5aPjqbVPys1xvnIftXSJYG2SrwXRHnqEvVoYID7BTruDz4lCd2Z7rM1BdkUehk2g==, tarball: file:app/vendor/vercel-analytics-2.0.1.tgz}
+    version: 2.0.1
+    peerDependencies:
+      '@remix-run/react': ^2
+      '@sveltejs/kit': ^1 || ^2
+      next: '>= 13'
+      nuxt: '>= 3'
+      react: ^18 || ^19 || ^19.0.0-rc
+      svelte: '>= 4'
+      vue: ^3
+      vue-router: ^4
+    peerDependenciesMeta:
+      '@remix-run/react':
+        optional: true
+      '@sveltejs/kit':
+        optional: true
+      next:
+        optional: true
+      nuxt:
+        optional: true
+      react:
+        optional: true
+      svelte:
+        optional: true
+      vue:
+        optional: true
+      vue-router:
+        optional: true
 
   '@vercel/nft@0.30.4':
     resolution: {integrity: sha512-wE6eAGSXScra60N2l6jWvNtVK0m+sh873CpfZW4KI2v8EHuUQp+mSEi4T+IcdPCSEDgCdAS/7bizbhQlkjzrSA==}
@@ -2341,6 +2386,8 @@ snapshots:
       d3-time: 3.1.1
       d3-time-format: 4.1.1
 
+  '@lucasmarkes/hairline@file:app/vendor/lucasmarkes-hairline-0.5.1.tgz': {}
+
   '@lucide/svelte@1.85.0(svelte@5.59.2)':
     dependencies:
       svelte: 5.59.2
@@ -3113,6 +3160,11 @@ snapshots:
   '@types/node@24.19.4':
     dependencies:
       undici-types: 7.24.6
+
+  '@vercel/analytics@file:app/vendor/vercel-analytics-2.0.1.tgz(@sveltejs/kit@2.70.4(@sveltejs/vite-plugin-svelte@5.1.1(svelte@5.59.2)(vite@6.4.6(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0)))(svelte@5.59.2)(typescript@5.9.3)(vite@6.4.6(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0)))(svelte@5.59.2)':
+    optionalDependencies:
+      '@sveltejs/kit': 2.70.4(@sveltejs/vite-plugin-svelte@5.1.1(svelte@5.59.2)(vite@6.4.6(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0)))(svelte@5.59.2)(typescript@5.9.3)(vite@6.4.6(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0))
+      svelte: 5.59.2
 
   '@vercel/nft@0.30.4(rollup@4.69.2)':
     dependencies:

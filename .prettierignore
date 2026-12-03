@@ -9,3 +9,5 @@ docs
 design
 .env.example
 packages/sdk/src/generated/**
+
+app/static/figures/cushion.html
