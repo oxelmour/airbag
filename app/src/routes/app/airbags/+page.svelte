@@ -10,6 +10,16 @@
   } from "$lib/components/ui/table";
   import { Tag } from "$lib/components/ui/tag";
   import { Chip } from "$lib/components/ui/chip";
+  import { MarketAllocationPie } from "$lib/components/ui/market-allocation";
+
+  // Example allocation, same markets as the landing page. Replaced by live
+  // positions once buying is implemented.
+  const exampleAllocations = [
+    { market: "DEMO-SOL", value: 100, color: "#ffbe4d" },
+    { market: "SOL-PERP", value: 60, color: "#19e76e" },
+    { market: "BTC-PERP", value: 40, color: "#7dd3fc" },
+    { market: "ETH-PERP", value: 25, color: "#f472b6" },
+  ];
 </script>
 
 <section class="py-8">
@@ -20,6 +30,10 @@
     land here once buying is implemented.
   </p>
 </section>
+
+<Card title="Allocation" description="Payout by market.">
+  <MarketAllocationPie allocations={exampleAllocations} />
+</Card>
 
 <Card title="Covers" description="No covers yet.">
   <div class="overflow-x-auto">
