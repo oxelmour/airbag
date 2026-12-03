@@ -7,6 +7,7 @@ mod deposit;
 mod initialize_config;
 mod initialize_vault;
 mod price_tape;
+mod quote_premium;
 mod withdraw;
 
 pub use admin::{pause, set_keeper, set_params, unpause};
@@ -15,6 +16,7 @@ pub use deposit::deposit;
 pub use initialize_config::initialize_config;
 pub use initialize_vault::initialize_vault;
 pub use price_tape::{grow_tape, init_tape, observe};
+pub use quote_premium::quote_premium;
 pub use withdraw::withdraw;
 
 /// Placeholder ABI only; not part of the final insurance interface.
@@ -137,4 +139,14 @@ pub enum AirbagInstruction {
     /// Internal self-CPI receiver, following the official template.
     #[codama(account(name = "event_authority", signer))]
     EmitEvent {} = 228,
+
+    /// Quote a wick cover premium using the on-chain fixed-point implementation.
+    QuotePremium {
+        spot: u64,
+        limit: u64,
+        window_secs: u64,
+        payout: u64,
+        vol_bps: u16,
+        margin_bps: u16,
+    } = 14,
 }
