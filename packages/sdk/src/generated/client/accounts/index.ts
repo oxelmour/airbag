@@ -8,4 +8,5 @@
 
 export * from "./asset.js";
 export * from "./config.js";
+export * from "./lpPosition.js";
 export * from "./vault.js";

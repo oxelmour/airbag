@@ -43,6 +43,31 @@ not a cached field; premiums can therefore increase it directly. Initializing an
 existing vault fails without resetting its state. Pre-funded, empty System-owned
 PDAs are topped up only to the required rent before allocation and assignment.
 
+## LP deposits (T10)
+
+`deposit(amount: u64)` (instruction discriminator `9`) transfers raw SPL Token
+units from the signing owner's token account into vault custody. Accounts, in
+order: owner (signer, writable, pays position rent), vault (writable), LP position
+(writable), owner token account (writable), vault token account (writable), System
+program, SPL Token program, event authority, Airbag program.
+
+The LP position PDA uses `[b"lp", vault, owner]`. It is created on first deposit,
+including when the empty System-owned PDA was pre-funded. It uses discriminator
+`4` and 82 unpadded bytes: `owner`, `vault`, `shares: u128`, `bump`. Subsequent
+deposits accumulate shares in the existing account without paying rent again.
+
+When `total_shares == 0`, new shares equal the raw amount (100 aUSDC with six
+decimals gives 100,000,000 shares). Otherwise, new shares are
+`floor(amount * total_shares / custody_balance)` using the balance before the
+transfer and checked u128 arithmetic. Zero amounts, zero rounded shares and
+nonempty share supplies with zero custody value fail without moving funds.
+Deposits do not change locked amounts and do not depend on the purchase pause.
+
+The authenticated event self-CPI carries event type `1` followed by
+`vault: Address, owner: Address, amount: u64, shares: u128`, in declaration order
+with little-endian integers. The receiver also writes the type and payload to a
+base64 `Program data:` log. The IDL exposes its payload as `DepositEvent`.
+
 ## Pinned toolchain
 
 - Rust **1.99.1**, pinned in the root `rust-toolchain.toml`.

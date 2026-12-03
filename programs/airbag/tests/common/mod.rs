@@ -18,6 +18,7 @@ const TOKEN_ACCOUNT_DATA_LEN: usize = 165;
 /// Captures the observable result of sending one LiteSVM transaction.
 pub struct TransactionOutcome {
     pub logs: Vec<String>,
+    pub inner_instruction_data: Vec<Vec<u8>>,
     pub error_code: Option<u32>,
     pub transaction_error: Option<TransactionError>,
 }
@@ -193,7 +194,7 @@ pub fn load_fixture_account(svm: &mut LiteSVM, fixture_path: impl AsRef<Path>) -
     address
 }
 
-/// Sends a transaction and returns its logs, custom error code, and transaction error.
+/// Sends a transaction and returns its logs, inner instruction data, and errors.
 pub fn send_transaction(
     svm: &mut LiteSVM,
     payer: &Keypair,
@@ -209,16 +210,22 @@ pub fn send_transaction(
         &signers,
         svm.latest_blockhash(),
     );
-    let (logs, transaction_error) = match svm.send_transaction(transaction) {
-        Ok(metadata) => (metadata.logs, None),
-        Err(failure) => (failure.meta.logs, Some(failure.err)),
+    let (metadata, transaction_error) = match svm.send_transaction(transaction) {
+        Ok(metadata) => (metadata, None),
+        Err(failure) => (failure.meta, Some(failure.err)),
     };
     let error_code = transaction_error.as_ref().and_then(|error| match error {
         TransactionError::InstructionError(_, InstructionError::Custom(code)) => Some(*code),
         _ => None,
     });
     TransactionOutcome {
-        logs,
+        logs: metadata.logs,
+        inner_instruction_data: metadata
+            .inner_instructions
+            .into_iter()
+            .flatten()
+            .map(|inner| inner.instruction.data)
+            .collect(),
         error_code,
         transaction_error,
     }

@@ -28,10 +28,21 @@ const PLACEHOLDER_EVENT: [u8; 9] = [
     EVENT_IX_TAG[7],
     0,
 ];
+const DEPOSIT_EVENT_TYPE: u8 = 1;
+const DEPOSIT_EVENT_LEN: usize = 8 + 1 + 32 + 32 + 8 + 16;
 
 /// Empty event payload; discriminator 0 is reserved for the skeleton placeholder.
 #[derive(CodamaType)]
 pub struct PlaceholderEvent {}
+
+/// Deposit event type 1; amount is in raw token units and shares are u128.
+#[derive(CodamaType)]
+pub struct DepositEvent {
+    pub vault: Address,
+    pub owner: Address,
+    pub amount: u64,
+    pub shares: u128,
+}
 
 fn verify_event_authority(account: &AccountView) -> ProgramResult {
     if account.address() != &EVENT_AUTHORITY {
@@ -40,22 +51,47 @@ fn verify_event_authority(account: &AccountView) -> ProgramResult {
     Ok(())
 }
 
-pub fn emit_placeholder(accounts: &[AccountView]) -> ProgramResult {
-    let [event_authority, program] = accounts else {
-        return Err(ProgramError::NotEnoughAccountKeys);
-    };
+pub(crate) fn validate_event_accounts(
+    event_authority: &AccountView,
+    program: &AccountView,
+) -> ProgramResult {
     verify_event_authority(event_authority)?;
     if program.address() != &crate::ID || !program.executable() {
         return Err(ProgramError::IncorrectProgramId);
     }
+    Ok(())
+}
+
+pub fn emit_placeholder(accounts: &[AccountView]) -> ProgramResult {
+    emit_event(accounts, &PLACEHOLDER_EVENT)
+}
+
+pub fn emit_deposit(accounts: &[AccountView], event: &DepositEvent) -> ProgramResult {
+    let mut data = [0; DEPOSIT_EVENT_LEN];
+    data[..8].copy_from_slice(&EVENT_IX_TAG);
+    data[8] = DEPOSIT_EVENT_TYPE;
+    data[9..41].copy_from_slice(event.vault.as_array());
+    data[41..73].copy_from_slice(event.owner.as_array());
+    data[73..81].copy_from_slice(&event.amount.to_le_bytes());
+    data[81..97].copy_from_slice(&event.shares.to_le_bytes());
+    emit_event(accounts, &data)
+}
+
+fn emit_event(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
+    let [event_authority, program] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    validate_event_accounts(event_authority, program)?;
     let bump = [EVENT_AUTHORITY_AND_BUMP.1];
     let seeds = [Seed::from(EVENT_AUTHORITY_SEED), Seed::from(&bump)];
     let signer = Signer::from(&seeds);
-    let metas = [InstructionAccount::readonly_signer(event_authority.address())];
+    let metas = [InstructionAccount::readonly_signer(
+        event_authority.address(),
+    )];
     let instruction = InstructionView {
         program_id: &crate::ID,
         accounts: &metas,
-        data: &PLACEHOLDER_EVENT,
+        data,
     };
     invoke_signed(&instruction, &[event_authority, program], &[signer])
 }
@@ -68,8 +104,19 @@ pub fn receive_event(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     if !event_authority.is_signer() {
         return Err(ProgramError::MissingRequiredSignature);
     }
-    if data != PLACEHOLDER_EVENT {
+    let is_deposit = data.len() == DEPOSIT_EVENT_LEN
+        && data[..8] == EVENT_IX_TAG
+        && data[8] == DEPOSIT_EVENT_TYPE;
+    if data != PLACEHOLDER_EVENT && !is_deposit {
         return Err(ProgramError::InvalidInstructionData);
+    }
+    if is_deposit {
+        #[cfg(target_os = "solana")]
+        {
+            let fields = [&data[8..]];
+            // SAFETY: fields holds one valid byte slice alive for the syscall.
+            unsafe { pinocchio::syscalls::sol_log_data(fields.as_ptr().cast(), 1) };
+        }
     }
     Ok(())
 }
