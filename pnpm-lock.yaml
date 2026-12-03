@@ -96,6 +96,10 @@ importers:
         version: 3.2.7(jiti@2.7.0)(lightningcss@1.33.0)
 
   packages/sdk:
+    dependencies:
+      zod:
+        specifier: ^3.25.0
+        version: 3.25.76
     devDependencies:
       typescript:
         specifier: ^5.9.3
@@ -1510,6 +1514,9 @@ packages:
   zimmerframe@1.1.5:
     resolution: {integrity: sha512-msJxIvYDYcoNL+PJsu+7qmpDWsYmAxTY+2TNYXXF0hzBzBk0BMecOqDOG/EckUoKCuKwObfbugIl8QpqHDXeFA==}
 
+  zod@3.25.76:
+    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
+
 snapshots:
 
   '@dagrejs/dagre@2.0.4':
@@ -2757,3 +2764,5 @@ snapshots:
   yallist@5.0.0: {}
 
   zimmerframe@1.1.5: {}
+
+  zod@3.25.76: {}
