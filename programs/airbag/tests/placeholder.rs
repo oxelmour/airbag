@@ -37,6 +37,9 @@ fn placeholder_succeeds_and_emits_via_self_cpi() {
     };
     let result = send_transaction(&mut svm, &payer, &[instruction], &[]);
     assert_eq!(result.error_code, None);
+    assert!(result
+        .inner_instruction_data
+        .contains(&vec![228, 69, 165, 46, 81, 203, 154, 29, 0]));
     assert!(
         result
             .logs

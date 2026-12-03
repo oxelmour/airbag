@@ -20,9 +20,9 @@ use crate::{
     },
 };
 
-const SYSTEM_PROGRAM_ID: Address = Address::new_from_array([0; 32]);
+pub(super) const SYSTEM_PROGRAM_ID: Address = Address::new_from_array([0; 32]);
 // Standard SPL Token only; no Token-2022 extension semantics.
-const TOKEN_PROGRAM_ID: Address = Address::new_from_array([
+pub(super) const TOKEN_PROGRAM_ID: Address = Address::new_from_array([
     6, 221, 246, 225, 215, 101, 161, 147, 217, 203, 225, 70, 206, 235, 121, 172, 28, 180, 133, 237,
     95, 91, 55, 145, 58, 140, 245, 133, 126, 255, 0, 169,
 ]);
@@ -164,7 +164,7 @@ fn address_and_bump(seed: &[u8], vault_id: u8) -> ([u8; 32], u8) {
     ed25519::derive_program_address(&[seed, &[vault_id]], crate::ID.as_array())
 }
 
-fn create_account(
+pub(super) fn create_account(
     admin: &AccountView,
     account: &AccountView,
     system_program: &AccountView,
