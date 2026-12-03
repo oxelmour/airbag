@@ -10,6 +10,10 @@ pub enum AirbagError {
     InvalidEventAuthority = 0,
     #[error("Config account is already initialized")]
     ConfigAlreadyInitialized = 1,
+    #[error("Signer is not the Config admin")]
+    UnauthorizedAdmin = 2,
+    #[error("Parameter is outside its allowed bounds")]
+    ParamOutOfBounds = 3,
 }
 
 impl From<AirbagError> for ProgramError {

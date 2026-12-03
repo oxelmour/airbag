@@ -18,6 +18,10 @@ pub fn process_instruction(
     match discriminator {
         0 if payload.is_empty() => emit_placeholder(accounts),
         1 => crate::instructions::initialize_config(accounts, payload),
+        2 => crate::instructions::set_params(accounts, payload),
+        3 if payload.is_empty() => crate::instructions::pause(accounts, payload),
+        4 if payload.is_empty() => crate::instructions::unpause(accounts, payload),
+        5 => crate::instructions::set_keeper(accounts, payload),
         228 => receive_event(accounts, data),
         _ => Err(ProgramError::InvalidInstructionData),
     }
