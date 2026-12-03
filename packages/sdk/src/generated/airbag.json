@@ -619,6 +619,48 @@
         "kind": "errorNode",
         "message": "Withdrawal exceeds unlocked vault funds",
         "name": "insufficientUnlocked"
+      },
+      {
+        "code": 7,
+        "kind": "errorNode",
+        "message": "Oracle account owner does not match the asset",
+        "name": "invalidOracleOwner"
+      },
+      {
+        "code": 8,
+        "kind": "errorNode",
+        "message": "Oracle account discriminator is invalid",
+        "name": "invalidOracleDiscriminator"
+      },
+      {
+        "code": 9,
+        "kind": "errorNode",
+        "message": "Oracle feed ID does not match the asset",
+        "name": "invalidOracleFeedId"
+      },
+      {
+        "code": 10,
+        "kind": "errorNode",
+        "message": "Oracle update is not fully verified",
+        "name": "oracleNotFullyVerified"
+      },
+      {
+        "code": 11,
+        "kind": "errorNode",
+        "message": "Oracle account data is truncated",
+        "name": "truncatedOracleData"
+      },
+      {
+        "code": 12,
+        "kind": "errorNode",
+        "message": "Oracle price is not positive in USD x 1e8",
+        "name": "invalidOraclePrice"
+      },
+      {
+        "code": 13,
+        "kind": "errorNode",
+        "message": "Oracle price overflows USD x 1e8",
+        "name": "oraclePriceOverflow"
       }
     ],
     "instructions": [

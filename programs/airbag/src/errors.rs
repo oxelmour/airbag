@@ -20,6 +20,20 @@ pub enum AirbagError {
     VaultAlreadyInitialized = 5,
     #[error("Withdrawal exceeds unlocked vault funds")]
     InsufficientUnlocked = 6,
+    #[error("Oracle account owner does not match the asset")]
+    InvalidOracleOwner = 7,
+    #[error("Oracle account discriminator is invalid")]
+    InvalidOracleDiscriminator = 8,
+    #[error("Oracle feed ID does not match the asset")]
+    InvalidOracleFeedId = 9,
+    #[error("Oracle update is not fully verified")]
+    OracleNotFullyVerified = 10,
+    #[error("Oracle account data is truncated")]
+    TruncatedOracleData = 11,
+    #[error("Oracle price is not positive in USD x 1e8")]
+    InvalidOraclePrice = 12,
+    #[error("Oracle price overflows USD x 1e8")]
+    OraclePriceOverflow = 13,
 }
 
 impl From<AirbagError> for ProgramError {
