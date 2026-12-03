@@ -46,6 +46,45 @@ pub struct Config {
 impl Config {
     pub const LEN: usize = 1 + CONFIG_FIELDS_LEN;
 
+    /// Deserializes the stable Config byte layout, rejecting malformed accounts.
+    pub fn read_from(data: &[u8]) -> Result<Self, ProgramError> {
+        if data.len() != Self::LEN || data[0] != CONFIG_DISCRIMINATOR {
+            return Err(ProgramError::InvalidAccountData);
+        }
+
+        let mut offset = 1;
+        let admin = read_address(data, &mut offset)?;
+        let keeper = read_address(data, &mut offset)?;
+        let demo_authority = read_address(data, &mut offset)?;
+        let paused = match data[offset] {
+            0 => false,
+            1 => true,
+            _ => return Err(ProgramError::InvalidAccountData),
+        };
+        offset += 1;
+
+        Ok(Self {
+            discriminator: CONFIG_DISCRIMINATOR,
+            admin,
+            keeper,
+            demo_authority,
+            paused,
+            premium_margin_bps: read_u16(data, &mut offset)?,
+            exposure_cap_bps: read_u16(data, &mut offset)?,
+            vol_min_bps: read_u16(data, &mut offset)?,
+            vol_max_bps: read_u16(data, &mut offset)?,
+            max_staleness_secs: read_u64(data, &mut offset)?,
+            activation_delay_secs: read_u64(data, &mut offset)?,
+            min_distance_bps: read_u16(data, &mut offset)?,
+            min_premium: read_u64(data, &mut offset)?,
+            max_payout: read_u64(data, &mut offset)?,
+            min_window_secs: read_u64(data, &mut offset)?,
+            max_window_secs: read_u64(data, &mut offset)?,
+            demo_window_secs: read_u64(data, &mut offset)?,
+            bump: data[offset],
+        })
+    }
+
     pub fn with_defaults(
         admin: Address,
         keeper: Address,
@@ -103,6 +142,39 @@ impl Config {
         data[offset] = self.bump;
         Ok(())
     }
+}
+
+fn read_address(data: &[u8], offset: &mut usize) -> Result<Address, ProgramError> {
+    let end = *offset + 32;
+    let bytes = data
+        .get(*offset..end)
+        .ok_or(ProgramError::InvalidAccountData)?
+        .try_into()
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    *offset = end;
+    Ok(Address::new_from_array(bytes))
+}
+
+fn read_u16(data: &[u8], offset: &mut usize) -> Result<u16, ProgramError> {
+    let end = *offset + 2;
+    let bytes = data
+        .get(*offset..end)
+        .ok_or(ProgramError::InvalidAccountData)?
+        .try_into()
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    *offset = end;
+    Ok(u16::from_le_bytes(bytes))
+}
+
+fn read_u64(data: &[u8], offset: &mut usize) -> Result<u64, ProgramError> {
+    let end = *offset + 8;
+    let bytes = data
+        .get(*offset..end)
+        .ok_or(ProgramError::InvalidAccountData)?
+        .try_into()
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    *offset = end;
+    Ok(u64::from_le_bytes(bytes))
 }
 
 fn write_bytes(data: &mut [u8], offset: &mut usize, value: &[u8]) {

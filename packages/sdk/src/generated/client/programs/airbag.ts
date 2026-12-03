@@ -37,16 +37,32 @@ import { getConfigCodec, type Config, type ConfigArgs } from "../accounts/index.
 import {
   getEmitEventInstruction,
   getInitializeConfigInstruction,
+  getPauseInstruction,
   getPlaceholderInstruction,
+  getSetKeeperInstruction,
+  getSetParamsInstruction,
+  getUnpauseInstruction,
   parseEmitEventInstruction,
   parseInitializeConfigInstruction,
+  parsePauseInstruction,
   parsePlaceholderInstruction,
+  parseSetKeeperInstruction,
+  parseSetParamsInstruction,
+  parseUnpauseInstruction,
   type EmitEventInput,
   type InitializeConfigInput,
   type ParsedEmitEventInstruction,
   type ParsedInitializeConfigInstruction,
+  type ParsedPauseInstruction,
   type ParsedPlaceholderInstruction,
+  type ParsedSetKeeperInstruction,
+  type ParsedSetParamsInstruction,
+  type ParsedUnpauseInstruction,
+  type PauseInput,
   type PlaceholderInput,
+  type SetKeeperInput,
+  type SetParamsInput,
+  type UnpauseInput,
 } from "../instructions/index.js";
 import { findConfigPda } from "../pdas/index.js";
 
@@ -73,6 +89,10 @@ export function identifyAirbagAccount(
 export enum AirbagInstruction {
   Placeholder,
   InitializeConfig,
+  SetParams,
+  Pause,
+  Unpause,
+  SetKeeper,
   EmitEvent,
 }
 
@@ -85,6 +105,18 @@ export function identifyAirbagInstruction(
   }
   if (containsBytes(data, getU8Encoder().encode(1), 0)) {
     return AirbagInstruction.InitializeConfig;
+  }
+  if (containsBytes(data, getU8Encoder().encode(2), 0)) {
+    return AirbagInstruction.SetParams;
+  }
+  if (containsBytes(data, getU8Encoder().encode(3), 0)) {
+    return AirbagInstruction.Pause;
+  }
+  if (containsBytes(data, getU8Encoder().encode(4), 0)) {
+    return AirbagInstruction.Unpause;
+  }
+  if (containsBytes(data, getU8Encoder().encode(5), 0)) {
+    return AirbagInstruction.SetKeeper;
   }
   if (containsBytes(data, getU8Encoder().encode(228), 0)) {
     return AirbagInstruction.EmitEvent;
@@ -102,6 +134,10 @@ export type ParsedAirbagInstruction<
   | ({
       instructionType: AirbagInstruction.InitializeConfig;
     } & ParsedInitializeConfigInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.SetParams } & ParsedSetParamsInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.Pause } & ParsedPauseInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.Unpause } & ParsedUnpauseInstruction<TProgram>)
+  | ({ instructionType: AirbagInstruction.SetKeeper } & ParsedSetKeeperInstruction<TProgram>)
   | ({ instructionType: AirbagInstruction.EmitEvent } & ParsedEmitEventInstruction<TProgram>);
 
 export function parseAirbagInstruction<TProgram extends string>(
@@ -121,6 +157,31 @@ export function parseAirbagInstruction<TProgram extends string>(
       return {
         instructionType: AirbagInstruction.InitializeConfig,
         ...parseInitializeConfigInstruction(instruction),
+      };
+    }
+    case AirbagInstruction.SetParams: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.SetParams,
+        ...parseSetParamsInstruction(instruction),
+      };
+    }
+    case AirbagInstruction.Pause: {
+      assertIsInstructionWithAccounts(instruction);
+      return { instructionType: AirbagInstruction.Pause, ...parsePauseInstruction(instruction) };
+    }
+    case AirbagInstruction.Unpause: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.Unpause,
+        ...parseUnpauseInstruction(instruction),
+      };
+    }
+    case AirbagInstruction.SetKeeper: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: AirbagInstruction.SetKeeper,
+        ...parseSetKeeperInstruction(instruction),
       };
     }
     case AirbagInstruction.EmitEvent: {
@@ -160,6 +221,22 @@ export type AirbagPluginInstructions = {
     input: InitializeConfigInput,
     config?: { programAddress?: Address | HasAddress }
   ) => ReturnType<typeof getInitializeConfigInstruction> & SelfPlanAndSendFunctions;
+  setParams: (
+    input: SetParamsInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getSetParamsInstruction> & SelfPlanAndSendFunctions;
+  pause: (
+    input: PauseInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getPauseInstruction> & SelfPlanAndSendFunctions;
+  unpause: (
+    input: UnpauseInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getUnpauseInstruction> & SelfPlanAndSendFunctions;
+  setKeeper: (
+    input: SetKeeperInput,
+    config?: { programAddress?: Address | HasAddress }
+  ) => ReturnType<typeof getSetKeeperInstruction> & SelfPlanAndSendFunctions;
   emitEvent: (
     input: EmitEventInput,
     config?: { programAddress?: Address | HasAddress }
@@ -191,6 +268,34 @@ export function airbagProgram(config: { programAddress?: Address | HasAddress } 
             addSelfPlanAndSendFunctions(
               client,
               getInitializeConfigInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          setParams: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getSetParamsInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          pause: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getPauseInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          unpause: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getUnpauseInstruction(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              })
+            ),
+          setKeeper: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getSetKeeperInstruction(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               })
             ),
