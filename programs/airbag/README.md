@@ -63,9 +63,13 @@ program-keypair output outside the repo; never allow a build/deploy tool to crea
 Instruction, event and error definitions retain the template's `CodamaInstructions`,
 `CodamaType` and `CodamaErrors` attributes. `GENERATE_IDL=1 cargo build-sbf` opts
 into Codama generation; `build.rs` writes `airbag.json` to the package's Cargo
-`OUT_DIR`, taking its public key from `program-id.txt`. Generation is opt-in and
-propagates errors rather than printing the template's success/failure warnings.
-IDL/client generation is unverified; SDK integration belongs to later tickets.
+`OUT_DIR` by default and takes its public key from `program-id.txt`. The root
+`pnpm gen` command runs that build with an output path under
+`packages/sdk/src/generated/`, then feeds the Rust-produced IDL to Codama's
+JavaScript renderer to create the `@solana/kit` client. Generated files are
+checked in for consumers and must be regenerated with `pnpm gen`, never edited by
+hand. Generation propagates errors rather than printing the template's
+success/failure warnings.
 
 ## Official template provenance and adaptations
 

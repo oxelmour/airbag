@@ -5,6 +5,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=program-id.txt");
     println!("cargo:rerun-if-changed=src/");
     println!("cargo:rerun-if-env-changed=GENERATE_IDL");
+    println!("cargo:rerun-if-env-changed=CODAMA_IDL_OUT");
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let program_id = fs::read_to_string(root.join("program-id.txt"))?;
     let program_id = program_id.trim();
@@ -43,7 +44,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         idl["program"]["publicKey"] = program_id.into();
         let mut json = serde_json::to_string_pretty(&idl)?;
         json.push('\n');
-        fs::write(out.join("airbag.json"), json)?;
+        let idl_path = env::var_os("CODAMA_IDL_OUT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| out.join("airbag.json"));
+        if let Some(parent) = idl_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(idl_path, json)?;
     }
     Ok(())
 }
