@@ -34,6 +34,8 @@ pub fn process_instruction(
         15 => crate::instructions::buy_cover(accounts, payload),
         16 => crate::instructions::trigger(accounts, payload),
         17 => crate::instructions::expire(accounts, payload),
+        18 => crate::instructions::set_demo_price(accounts, payload),
+        19 => crate::instructions::simulate_wick(accounts, payload),
         228 => receive_event(accounts, data),
         _ => Err(ProgramError::InvalidInstructionData),
     }

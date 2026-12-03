@@ -260,6 +260,7 @@ pub fn buy_cover(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
         start_ts,
         expiry_ts,
         state: COVER_ACTIVE,
+        demo_wick_simulated: false,
         bump: cover_bump,
     }
     .write_to(&mut cover_account.try_borrow_mut()?)?;
@@ -280,7 +281,7 @@ pub fn buy_cover(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     )
 }
 
-fn load_config(account: &AccountView) -> Result<Config, ProgramError> {
+pub(super) fn load_config(account: &AccountView) -> Result<Config, ProgramError> {
     if !account.owned_by(&crate::ID) || account.address().as_array() != &CONFIG_ADDRESS_AND_BUMP.0 {
         return Err(ProgramError::InvalidAccountOwner);
     }
@@ -291,7 +292,7 @@ fn load_config(account: &AccountView) -> Result<Config, ProgramError> {
     Ok(config)
 }
 
-fn load_asset(account: &AccountView) -> Result<Asset, ProgramError> {
+pub(super) fn load_asset(account: &AccountView) -> Result<Asset, ProgramError> {
     if !account.owned_by(&crate::ID) {
         return Err(ProgramError::InvalidAccountOwner);
     }

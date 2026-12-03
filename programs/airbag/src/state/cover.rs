@@ -31,11 +31,13 @@ pub struct Cover {
     pub start_ts: i64,
     pub expiry_ts: i64,
     pub state: u8,
+    /// Permanent per-cover rate limit, independent of retained tape entries.
+    pub demo_wick_simulated: bool,
     pub bump: u8,
 }
 
 impl Cover {
-    pub const LEN: usize = 1 + 32 + 1 + 32 + 1 + 8 + 8 + 8 + 8 + 8 + 1 + 1;
+    pub const LEN: usize = 1 + 32 + 1 + 32 + 1 + 8 + 8 + 8 + 8 + 8 + 1 + 1 + 1;
 
     pub fn read_from(data: &[u8]) -> Result<Self, ProgramError> {
         if data.len() != Self::LEN || data[0] != COVER_DISCRIMINATOR {
@@ -53,7 +55,12 @@ impl Cover {
             start_ts: i64::from_le_bytes(read_array(data, 91)?),
             expiry_ts: i64::from_le_bytes(read_array(data, 99)?),
             state: data[107],
-            bump: data[108],
+            demo_wick_simulated: match data[108] {
+                0 => false,
+                1 => true,
+                _ => return Err(ProgramError::InvalidAccountData),
+            },
+            bump: data[109],
         };
         if cover.side > 1 || cover.state > COVER_EXPIRED {
             return Err(ProgramError::InvalidAccountData);
@@ -76,7 +83,11 @@ impl Cover {
         write_bytes(data, &mut offset, &self.premium.to_le_bytes());
         write_bytes(data, &mut offset, &self.start_ts.to_le_bytes());
         write_bytes(data, &mut offset, &self.expiry_ts.to_le_bytes());
-        write_bytes(data, &mut offset, &[self.state, self.bump]);
+        write_bytes(
+            data,
+            &mut offset,
+            &[self.state, u8::from(self.demo_wick_simulated), self.bump],
+        );
         Ok(())
     }
 }
