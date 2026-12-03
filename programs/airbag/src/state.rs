@@ -1,0 +1,10 @@
+//! Shared account discriminators and persistent program state.
+
+pub mod config;
+
+/// First byte of every Airbag-owned account; each account type gets a unique value.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AccountDiscriminator {
+    Config = 1,
+}
