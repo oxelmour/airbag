@@ -20,13 +20,15 @@ export const AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED = 0x1; // 1
 export const AIRBAG_ERROR__UNAUTHORIZED_ADMIN = 0x2; // 2
 export const AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS = 0x3; // 3
 export const AIRBAG_ERROR__UNAUTHORIZED_KEEPER = 0x4; // 4
+export const AIRBAG_ERROR__VAULT_ALREADY_INITIALIZED = 0x5; // 5
 
 export type AirbagError =
   | typeof AIRBAG_ERROR__CONFIG_ALREADY_INITIALIZED
   | typeof AIRBAG_ERROR__INVALID_EVENT_AUTHORITY
   | typeof AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS
   | typeof AIRBAG_ERROR__UNAUTHORIZED_ADMIN
-  | typeof AIRBAG_ERROR__UNAUTHORIZED_KEEPER;
+  | typeof AIRBAG_ERROR__UNAUTHORIZED_KEEPER
+  | typeof AIRBAG_ERROR__VAULT_ALREADY_INITIALIZED;
 
 let airbagErrorMessages: Record<AirbagError, string> | undefined;
 if (process.env["NODE_ENV"] !== "production") {
@@ -36,6 +38,7 @@ if (process.env["NODE_ENV"] !== "production") {
     [AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS]: `Parameter is outside its allowed bounds`,
     [AIRBAG_ERROR__UNAUTHORIZED_ADMIN]: `Signer is not the Config admin`,
     [AIRBAG_ERROR__UNAUTHORIZED_KEEPER]: `Signer is not the Config keeper`,
+    [AIRBAG_ERROR__VAULT_ALREADY_INITIALIZED]: `Vault account is already initialized`,
   };
 }
 

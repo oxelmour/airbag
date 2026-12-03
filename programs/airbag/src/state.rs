@@ -2,6 +2,7 @@
 
 pub mod asset;
 pub mod config;
+pub mod vault;
 
 /// First byte of every Airbag-owned account; each account type gets a unique value.
 #[repr(u8)]
@@ -9,4 +10,5 @@ pub mod config;
 pub enum AccountDiscriminator {
     Config = 1,
     Asset = 2,
+    Vault = 3,
 }

@@ -24,6 +24,7 @@ pub fn process_instruction(
         5 => crate::instructions::set_keeper(accounts, payload),
         6 => crate::instructions::add_asset(accounts, payload),
         7 => crate::instructions::set_volatility(accounts, payload),
+        8 => crate::instructions::initialize_vault(accounts, payload),
         228 => receive_event(accounts, data),
         _ => Err(ProgramError::InvalidInstructionData),
     }

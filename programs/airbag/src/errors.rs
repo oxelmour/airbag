@@ -16,6 +16,8 @@ pub enum AirbagError {
     ParamOutOfBounds = 3,
     #[error("Signer is not the Config keeper")]
     UnauthorizedKeeper = 4,
+    #[error("Vault account is already initialized")]
+    VaultAlreadyInitialized = 5,
 }
 
 impl From<AirbagError> for ProgramError {

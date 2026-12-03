@@ -4,10 +4,12 @@ use pinocchio::Address;
 mod admin;
 mod asset;
 mod initialize_config;
+mod initialize_vault;
 
 pub use admin::{pause, set_keeper, set_params, unpause};
 pub use asset::{add_asset, set_volatility};
 pub use initialize_config::initialize_config;
+pub use initialize_vault::initialize_vault;
 
 /// Placeholder ABI only; not part of the final insurance interface.
 #[repr(C, u8)]
@@ -73,6 +75,16 @@ pub enum AirbagInstruction {
     #[codama(account(name = "config"))]
     #[codama(account(name = "asset", writable))]
     SetVolatility { vol_bps: u16 } = 7,
+
+    /// Create the main (0) or demo (1) vault and its SPL Token custody account.
+    #[codama(account(name = "admin", signer, writable))]
+    #[codama(account(name = "config"))]
+    #[codama(account(name = "vault", writable))]
+    #[codama(account(name = "mint_account"))]
+    #[codama(account(name = "token_account", writable))]
+    #[codama(account(name = "system_program"))]
+    #[codama(account(name = "token_program"))]
+    InitializeVault { vault_id: u8, mint: Address } = 8,
 
     /// Internal self-CPI receiver, following the official template.
     #[codama(account(name = "event_authority", signer))]
