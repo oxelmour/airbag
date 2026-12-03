@@ -1,0 +1,37 @@
+[package]
+name = "airbag"
+version = "0.0.1"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+no-entrypoint = []
+idl = []
+
+[dependencies]
+codama = "=0.7.2"
+const-crypto = "=0.3.0"
+pinocchio = { version = "=0.10.1", features = ["cpi", "copy"] }
+thiserror = "=2.0.21"
+
+[build-dependencies]
+bs58 = "=0.5.1"
+codama = "=0.7.2"
+serde_json = "=1.0.154"
+
+[dev-dependencies]
+litesvm = "=0.16.0"
+solana-sdk = "=4.0.1"
+
+[lints.rust]
+unused_imports = "deny"
+dead_code = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+opt-level = 3

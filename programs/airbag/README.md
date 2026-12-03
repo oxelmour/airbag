@@ -1,0 +1,88 @@
+# Airbag program
+
+Pinocchio on-chain skeleton for Airbag, wick insurance for Solana perp traders.
+There are no insurance operations or persistent accounts yet. Instruction `0`
+is a stateless placeholder that emits an empty `PlaceholderEvent` via authenticated
+self-CPI; `228` is the internal event receiver. Ordinary instructions use a one-byte
+discriminator. Event CPI retains the template's eight-byte Anchor-compatible
+prefix plus one-byte event type. The event authority PDA must sign the self-CPI.
+`AirbagError::InvalidEventAuthority` maps to custom error code `0`.
+
+The program will remain upgradeable during the hackathon. This skeleton has not
+been deployed and holds no funds.
+
+## Pinned toolchain
+
+- Rust **1.99.1**, pinned in the root `rust-toolchain.toml`.
+- Agave / Solana CLI **4.1.2**.
+- `cargo-build-sbf` **4.1.0**, platform-tools **v1.54**.
+
+These versions were confirmed using version queries on the ticket machine. Host
+Rust is distinct from the Rust compiler bundled with Agave's SBF platform-tools.
+Use these exact CLI versions; the Rust toolchain file does not install Agave.
+Direct dependencies are pinned to versions declared in the official template.
+A resolved Cargo.lock must be produced/reviewed by the coordinator when verifying;
+no dependency resolution, builds or tests were run for this ticket.
+
+From `programs/airbag`, run in order:
+
+```sh
+cargo build-sbf
+cargo test
+cargo clippy -- -D warnings
+```
+
+The LiteSVM integration tests load `target/deploy/airbag.so` at runtime and send
+signed transactions. They require the SBF build first, and fail if it is missing.
+They check successful dispatch with self-CPI, malformed instruction data, missing
+accounts, wrong event authority/program, and an unauthenticated event call.
+The success test was written before the implementation; all tests are **unrun**
+by instruction, including the red/green execution cycle. Do not interpret this
+source scaffold as passing build, test, clippy or IDL verification.
+
+## Program ID and keypairs
+
+`program-id.txt` is the single build configuration source for the public program
+address. It currently contains the official template's **placeholder ID**, which
+must be replaced with the intended program keypair's public address before a
+local/devnet deployment. `build.rs` reads it and generates `declare_id!` in Cargo's
+`OUT_DIR`; program code, PDA derivation and tests all consume `airbag::ID`. Do not
+hand-edit several copies of the ID.
+
+An unfunded Ed25519 program keypair was generated outside the repository in a
+private `/tmp/airbag-t02-*` directory (directory mode 0700, file mode 0600). Its
+path is in the ticket handoff, not build config. No keypair is committed or stored
+inside this checkout. Preserve it outside the repo if it will be used later;
+`/tmp` is ephemeral. No deployer was created or funded, and no transaction was
+sent to a network. Before deployment the coordinator must also direct Agave's
+program-keypair output outside the repo; never allow a build/deploy tool to create
+`*-keypair.json` inside this checkout.
+
+## Codama IDL
+
+Instruction, event and error definitions retain the template's `CodamaInstructions`,
+`CodamaType` and `CodamaErrors` attributes. `GENERATE_IDL=1 cargo build-sbf` opts
+into Codama generation; `build.rs` writes `airbag.json` to the package's Cargo
+`OUT_DIR`, taking its public key from `program-id.txt`. Generation is opt-in and
+propagates errors rather than printing the template's success/failure warnings.
+IDL/client generation is unverified; SDK integration belongs to later tickets.
+
+## Official template provenance and adaptations
+
+The [official Solana template page](https://solana.com/developers/templates/pinocchio-counter)
+was fetched via Exa/Tavily during this ticket. It still links to
+`solana-foundation/templates/kit/pinocchio-counter`, which current upstream `main`
+has removed in commit `c5db20e85743bab3f6401493e2bddc0493eb8ca7`.
+The Rust source was fetched from the last template-changing revision before that
+removal: [af05e999b0c3d6b3abc06e89745b43dde2538f93](https://github.com/solana-foundation/templates/tree/af05e999b0c3d6b3abc06e89745b43dde2538f93/kit/pinocchio-counter).
+Its manifests declare Pinocchio `^0.10.1` (CPI/copy features), Codama `^0.7.2`,
+const-crypto `^0.3.0`, thiserror `^2.0.17`, serde_json `^1.0.145`, LiteSVM
+`^0.16.0` and solana-sdk `4.0.1`; this crate pins those declared versions exactly.
+
+Intentional scope adaptations: one Rust crate under `programs/airbag`; a stateless
+placeholder instead of create/increment/close counter operations; only the event
+PDA and CPI helpers retained; direct Rust transaction construction instead of a
+generated counter client; build-configured ID and opt-in IDL output under
+`OUT_DIR`; Airbag errors; Rust 1.99.1 and the skill's SBF release profile. Generated
+clients, the upstream TypeScript workspace and counter-specific fixtures are
+omitted to keep this ticket inside the program lane. The pnpm workspace is unchanged.
