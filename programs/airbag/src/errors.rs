@@ -84,6 +84,8 @@ pub enum AirbagError {
     NotDemoAsset = 37,
     #[error("A wick has already been simulated for this cover")]
     DemoWickAlreadySimulated = 38,
+    #[error("Pyth confidence exceeds two percent of price")]
+    OracleConfidenceTooWide = 39,
 }
 
 impl From<AirbagError> for ProgramError {

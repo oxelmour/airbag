@@ -36,3 +36,11 @@ Pause coverage combines existing paused trigger/expire/withdraw tests with the s
 - `vaults::rejects_nine_decimal_mints` and `rejects_writable_config_and_mint`: collateral mint requires six decimals and Config/mint must be read-only.
 - `buy_cover::sweep::observe_rejects_writable_config_asset_and_oracles`: Config, Asset, Pyth and Chainlink must be read-only; failures preserve every transaction account.
 - Deposit/withdraw event-authority validation tests now reject writable event authority accounts before token/share changes.
+
+## F02 oracle and settlement hardening
+
+- `buy_cover::sweep::buy_rejects_pyth_confidence_above_two_percent_and_accepts_the_boundary`: reject Pyth confidence above 2% with no healthy alternative, accept exactly 2%, and retain the healthy Chainlink fallback; includes maximum u64 confidence. The shared parser returns `OracleConfidenceTooWide` (39), covered by `pyth::confidence_rejects_only_values_above_two_percent_without_overflow`.
+- `buy_cover::sweep::observe_skips_wide_pyth_confidence_keeps_chainlink_and_accepts_two_percent`: skip only over-wide Pyth updates, retain Chainlink, return NothingNew for a repeat, and accept Pyth at exactly 2%. Other malformed oracle errors still roll back the transaction.
+- `buy_cover::sweep::observe_ignores_chainlink_timestamp_padding`: decode a u32 timestamp at byte 208 while ignoring nonzero padding at 212–215, including the u32 maximum; oracle prices still normalize correctly. Chainlink timestamps cannot overflow the tape u32; Pyth out-of-range timestamp rejection remains tested.
+- `buy_cover::future_observed_touch_waits_for_onchain_clock_before_paying`: observe accepts a future touch, trigger preserves all state and returns NoTouch before that timestamp, then pays at the exact timestamp; both sides and both oracle sources are covered. The shared touch scan also serves expiry, whose post-expiry clock already exceeds the active window.
+- Real SOL/BTC/ETH oracle account fixtures remain unchanged and are exercised by parser and LiteSVM observation tests.

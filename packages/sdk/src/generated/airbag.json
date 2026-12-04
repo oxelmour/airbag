@@ -1272,6 +1272,12 @@
         "kind": "errorNode",
         "message": "A wick has already been simulated for this cover",
         "name": "demoWickAlreadySimulated"
+      },
+      {
+        "code": 39,
+        "kind": "errorNode",
+        "message": "Pyth confidence exceeds two percent of price",
+        "name": "oracleConfidenceTooWide"
       }
     ],
     "instructions": [
