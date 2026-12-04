@@ -1,6 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { PositionSide } from "@airbag/sdk";
+  import {
+    defaultLimit,
+    PACIFICA_WALLET_HINT,
+    PHOENIX_WALLET_HINT,
+    type Position,
+    type PositionSide,
+    type Venue,
+  } from "@airbag/sdk";
   import { Button } from "$lib/components/ui/button";
   import { Card } from "$lib/components/ui/card";
   import { Chip } from "$lib/components/ui/chip";
@@ -26,13 +33,23 @@
   let limitOverride = $state<number | undefined>();
   let windowSecs = $state("86400");
   let payoutPercent = $state(60);
+  let entryMode = $state<"manual" | "import">("manual");
+  let walletInput = $state("");
+  let importedPositions = $state.raw<Position[]>([]);
+  let venueErrors = $state.raw<{ venue: Venue; error: string }[]>([]);
+  let selectedPosition = $state.raw<Position | null>(null);
+  let importError = $state("");
+  let importing = $state(false);
   let snapshot = $state.raw<MarketSnapshot | null>(null);
   let pollingError = $state("");
   let history = $state.raw<{ time: number; price: number }[]>([]);
   let now = $state(0);
 
   const position = $derived(manualPosition(entry, leverage, side));
-  const limit = $derived(limitOverride ?? position?.limit);
+  const liquidation = $derived(selectedPosition?.liqPrice ?? position?.liquidation);
+  const limit = $derived(
+    limitOverride ?? (selectedPosition ? defaultLimit(selectedPosition.liqPrice, side) : position?.limit)
+  );
   const isDemo = $derived(asset === "DEMO-SOL");
   const parameters = $derived(snapshot?.parameters ?? DEFAULT_PARAMETERS);
   const selectedPrice = $derived(freshPrice(snapshot?.prices ?? [], now, parameters.maxStalenessSecs));
@@ -61,11 +78,126 @@
   function changeAsset(value: string) {
     if (!(value in MARKETS)) return;
     asset = value as Market;
+    selectedPosition = null;
     entry = MARKETS[asset].entry;
     limitOverride = undefined;
     snapshot = null;
     pollingError = "";
     history = [];
+  }
+
+  function changeEntryMode(value: string) {
+    if (value !== "manual" && value !== "import") return;
+    entryMode = value;
+    if (value === "manual") {
+      selectedPosition = null;
+      limitOverride = undefined;
+    }
+  }
+
+  function isPosition(value: unknown): value is Position {
+    if (typeof value !== "object" || value === null) return false;
+    const item = value as Record<string, unknown>;
+    return (
+      (item.venue === "jupiter" || item.venue === "pacifica" || item.venue === "phoenix") &&
+      typeof item.asset === "string" &&
+      (item.side === "long" || item.side === "short") &&
+      typeof item.size === "number" &&
+      Number.isFinite(item.size) &&
+      typeof item.entry === "number" &&
+      Number.isFinite(item.entry) &&
+      (item.margin === null || (typeof item.margin === "number" && Number.isFinite(item.margin))) &&
+      typeof item.liqPrice === "number" &&
+      Number.isFinite(item.liqPrice) &&
+      (item.marginMode === "cross" || item.marginMode === "isolated") &&
+      typeof item.liqPriceSource === "string" &&
+      typeof item.covered === "boolean"
+    );
+  }
+
+  function isVenueError(value: unknown): value is { venue: Venue; error: string } {
+    if (typeof value !== "object" || value === null) return false;
+    const item = value as Record<string, unknown>;
+    return (
+      (item.venue === "jupiter" || item.venue === "pacifica" || item.venue === "phoenix") &&
+      typeof item.error === "string"
+    );
+  }
+
+  function isPositionsResponse(
+    value: unknown
+  ): value is { positions: Position[]; errors: { venue: Venue; error: string }[] } {
+    if (typeof value !== "object" || value === null) return false;
+    const result = value as Record<string, unknown>;
+    return (
+      Array.isArray(result.positions) &&
+      result.positions.every(isPosition) &&
+      Array.isArray(result.errors) &&
+      result.errors.every(isVenueError)
+    );
+  }
+
+  function canSelectPosition(imported: Position) {
+    return (
+      imported.covered &&
+      ["SOL", "BTC", "ETH"].includes(imported.asset) &&
+      imported.liqPrice > 0 &&
+      Number.isFinite(defaultLimit(imported.liqPrice, imported.side))
+    );
+  }
+
+  async function importWallet(event: SubmitEvent) {
+    event.preventDefault();
+    importError = "";
+    importedPositions = [];
+    venueErrors = [];
+    selectedPosition = null;
+    limitOverride = undefined;
+    const wallet = walletInput.trim();
+    if (!wallet) {
+      importError = "Enter a Solana wallet address.";
+      return;
+    }
+
+    importing = true;
+    try {
+      const response = await fetch(`/api/positions?wallet=${encodeURIComponent(wallet)}`);
+      const body: unknown = await response.json();
+      if (!response.ok) {
+        const message =
+          typeof body === "object" &&
+          body !== null &&
+          "error" in body &&
+          typeof body.error === "string"
+            ? body.error
+            : "Position import failed.";
+        throw new Error(message);
+      }
+      if (!isPositionsResponse(body)) throw new Error("Position service returned invalid data.");
+      importedPositions = body.positions;
+      venueErrors = body.errors;
+    } catch (error) {
+      importError = error instanceof Error ? error.message : "Position import failed.";
+    } finally {
+      importing = false;
+    }
+  }
+
+  function selectPosition(imported: Position) {
+    if (!canSelectPosition(imported)) return;
+    changeAsset(imported.asset);
+    selectedPosition = imported;
+    side = imported.side;
+    entry = imported.entry;
+    margin = imported.margin !== null && imported.margin > 0 ? imported.margin : undefined;
+    if (imported.margin !== null && imported.margin > 0) {
+      const importedLeverage = imported.size / imported.margin;
+      leverage = Number.isFinite(importedLeverage) ? importedLeverage : undefined;
+    } else {
+      leverage = undefined;
+    }
+    limitOverride = defaultLimit(imported.liqPrice, imported.side);
+    entryMode = "manual";
   }
 
   $effect(() => {
@@ -113,9 +245,103 @@
   <div class="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
     <div class="flex min-w-0 flex-col gap-5">
       <Card>
+        <Segmented
+          label="Position input"
+          value={entryMode}
+          options={[
+            { value: "manual", label: "Manual" },
+            { value: "import", label: "Import wallet" },
+          ]}
+          onselect={changeEntryMode}
+        />
+        {#if entryMode === "import"}
+          <div class="mt-5 flex flex-col gap-5">
+            <form class="flex flex-col gap-3 sm:flex-row sm:items-end" onsubmit={importWallet}>
+              <div class="flex min-w-0 flex-1 flex-col gap-2">
+                <label for="import-wallet" class="text-eyebrow">Solana wallet address</label>
+                <Input
+                  id="import-wallet"
+                  type="text"
+                  bind:value={walletInput}
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  placeholder="Paste a wallet address"
+                />
+              </div>
+              <Button type="submit" variant="outline" disabled={importing}>
+                {importing ? "Loading venues…" : "Load positions"}
+              </Button>
+            </form>
+            <div class="flex flex-col gap-1 text-xs leading-relaxed text-muted">
+              <p>Pacifica: {PACIFICA_WALLET_HINT}</p>
+              <p>Phoenix: {PHOENIX_WALLET_HINT}</p>
+            </div>
+            {#if importError}
+              <p class="text-sm text-danger" role="alert">{importError}</p>
+            {/if}
+            {#each venueErrors as venueError (venueError.venue)}
+              <p class="text-sm text-danger" role="status">
+                {venueError.venue}: {venueError.error}
+              </p>
+            {/each}
+            {#if importedPositions.length}
+              <div class="flex flex-col gap-3" aria-label="Imported positions">
+                {#each importedPositions as imported (imported)}
+                  <Card class="p-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 class="font-mono text-sm uppercase">
+                          {imported.venue} · {imported.asset} · {imported.side}
+                        </h3>
+                        <p class="mt-1 text-xs text-muted">
+                          {imported.marginMode} margin · {imported.liqPriceSource}
+                        </p>
+                      </div>
+                      {#if canSelectPosition(imported)}
+                        <Button
+                          variant="outline"
+                          onclick={() => selectPosition(imported)}
+                        >
+                          {selectedPosition === imported ? "Selected" : "Use position"}
+                        </Button>
+                      {:else}
+                        <Tag variant="light">
+                          {imported.covered ? "Liquidation unavailable" : "Coverage soon"}
+                        </Tag>
+                      {/if}
+                    </div>
+                    <div class="mt-4 grid grid-cols-2 gap-x-4">
+                      <KeyValue label="Leverage">
+                        {#if imported.margin !== null && imported.margin > 0 && Number.isFinite(imported.size / imported.margin)}
+                          {(imported.size / imported.margin).toFixed(2)}×
+                        {:else}
+                          —
+                        {/if}
+                      </KeyValue>
+                      <KeyValue label="Entry">{usd(imported.entry)}</KeyValue>
+                      <KeyValue label="Size">{usd(imported.size)}</KeyValue>
+                      <KeyValue label="Margin">
+                        {imported.margin === null ? "Enter margin after selecting" : usd(imported.margin)}
+                      </KeyValue>
+                      <KeyValue label="Liquidation price">{usd(imported.liqPrice)}</KeyValue>
+                      <KeyValue label="Liquidates on">{imported.liqPriceSource}</KeyValue>
+                    </div>
+                  </Card>
+                {/each}
+              </div>
+            {:else if walletInput && !importError && !venueErrors.length && !importing}
+              <p class="text-sm text-muted" role="status">No open positions found for this wallet.</p>
+            {/if}
+          </div>
+        {:else}
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 class="font-mono text-xs uppercase">Enter manually</h2>
-          <span class="text-xs text-muted">No perp position needed</span>
+          <h2 class="font-mono text-xs uppercase">
+            {selectedPosition ? "Imported position" : "Enter manually"}
+          </h2>
+          <span class="text-xs text-muted">
+            {selectedPosition ? `${selectedPosition.venue} position selected` : "No perp position needed"}
+          </span>
         </div>
         <fieldset class="mt-5 grid min-w-0 grid-cols-2 gap-4 sm:grid-cols-3">
           <legend class="sr-only">Manual isolated position</legend>
@@ -130,27 +356,51 @@
           </div>
           <div class="flex min-w-0 flex-col gap-2">
             <label for="entry" class="text-eyebrow">Entry price · USD</label>
-            <Input id="entry" type="number" min="0.00000001" step="0.01" bind:value={entry} oninput={() => (limitOverride = undefined)} aria-invalid={!entry || entry <= 0} />
+            <Input id="entry" type="number" min="0.00000001" step="0.01" bind:value={entry} oninput={() => { selectedPosition = null; limitOverride = undefined; }} aria-invalid={!entry || entry <= 0} />
           </div>
           <div class="flex min-w-0 flex-col gap-2">
             <label for="leverage" class="text-eyebrow">Leverage · ×</label>
-            <Input id="leverage" type="number" min="1.01" step="1" bind:value={leverage} oninput={() => (limitOverride = undefined)} aria-invalid={!leverage || leverage <= 1} />
+            <Input id="leverage" type="number" min="1.01" step="1" bind:value={leverage} oninput={() => { selectedPosition = null; limitOverride = undefined; }} aria-invalid={!leverage || leverage <= 1} />
           </div>
           <div class="flex min-w-0 flex-col gap-2">
-            <label for="margin" class="text-eyebrow">Margin · aUSDC</label>
+            <label for="margin" class="text-eyebrow">
+              Margin · {selectedPosition ? "USD" : "aUSDC"}
+            </label>
             <Input id="margin" type="number" min="0.01" step="0.01" bind:value={margin} aria-invalid={!margin || margin <= 0} />
+            {#if selectedPosition && (selectedPosition.margin === null || selectedPosition.margin <= 0)}
+              <p class="text-xs text-muted" role="status">
+                {#if margin && margin > 0}
+                  Using the margin you entered for this position.
+                {:else if selectedPosition.venue === "phoenix" && selectedPosition.marginMode === "cross"}
+                  Phoenix cross-margin is shared across positions. Enter the margin to quote this
+                  cover.
+                {:else}
+                  Margin was unavailable from this venue. Enter the margin to quote this cover.
+                {/if}
+              </p>
+            {/if}
           </div>
           <div class="col-span-2 sm:col-span-2">
-            <Segmented label="Side" value={side} options={[{ value: "long", label: "Long" }, { value: "short", label: "Short" }]} onselect={(value) => { side = value as PositionSide; limitOverride = undefined; }} />
+            <Segmented label="Side" value={side} options={[{ value: "long", label: "Long" }, { value: "short", label: "Short" }]} onselect={(value) => { side = value as PositionSide; selectedPosition = null; limitOverride = undefined; }} />
           </div>
         </fieldset>
-        {#if !position}<p class="mt-3 text-sm text-danger" role="alert">Enter a positive entry price and leverage greater than 1×.</p>{/if}
+        {#if !position && !selectedPosition}<p class="mt-3 text-sm text-danger" role="alert">Enter a positive entry price and leverage greater than 1×.</p>{/if}
         <Separator class="my-5" />
         <div class="flex flex-wrap items-center justify-between gap-4">
-          <div class="flex items-center gap-3"><PixelIcon hue="#ffbe4d" /><div><h3 class="text-lg">{asset} · {side.toUpperCase()} {leverage ?? "—"}×</h3><p class="text-eyebrow">Manual · isolated</p></div></div>
-          <div class="text-right"><p class="text-eyebrow">Approx. liquidation</p><p class="font-mono text-lg">{usd(position?.liquidation)}</p></div>
+          <div class="flex items-center gap-3"><PixelIcon hue="#ffbe4d" /><div><h3 class="text-lg">{asset} · {side.toUpperCase()} {leverage ?? "—"}×</h3><p class="text-eyebrow">{selectedPosition ? `${selectedPosition.venue} · ${selectedPosition.marginMode}` : "Manual · isolated"}</p></div></div>
+          <div class="text-right"><p class="text-eyebrow">{selectedPosition ? "Venue liquidation" : "Approx. liquidation"}</p><p class="font-mono text-lg">{usd(liquidation)}</p></div>
         </div>
-        <p class="mt-4 text-xs leading-relaxed text-muted">Approximation: entry × (1 {side === "long" ? "−" : "+"} 1 / leverage). Excludes maintenance margin and fees. Size: {usd((margin ?? 0) * (leverage ?? 0))}. Default limit is 0.5% toward the current price from liquidation.</p>
+        <p class="mt-4 text-xs leading-relaxed text-muted">
+          {#if selectedPosition}
+            Liquidation from {selectedPosition.liqPriceSource}. Default limit is 0.5% inside this
+            price toward the current market.
+          {:else}
+            Approximation: entry × (1 {side === "long" ? "−" : "+"} 1 / leverage). Excludes
+            maintenance margin and fees. Size: {usd((margin ?? 0) * (leverage ?? 0))}. Default
+            limit is 0.5% toward the current price from liquidation.
+          {/if}
+        </p>
+        {/if}
       </Card>
 
       <section class="min-w-0 border border-border" aria-label="Live price chart">
@@ -158,7 +408,7 @@
           <p class="font-mono text-sm">{asset} <span class="ml-2 text-lg">{usd(current)}</span></p>
           <Chip variant={selectedPrice ? "success" : "default"}>{selectedPrice ? `${selectedPrice.source} · ${age(selectedPrice.publishTime)}` : "No fresh price"}</Chip>
         </div>
-        <PriceChart {history} {current} liquidation={position?.liquidation} {limit} onlimit={(value) => (limitOverride = value)} />
+        <PriceChart {history} {current} {liquidation} {limit} onlimit={(value) => (limitOverride = value)} />
         <div class="flex flex-wrap gap-x-5 gap-y-1 border-t border-border px-4 py-3 font-mono text-[10px] text-muted">
           {#each (isDemo ? ["Demo tape"] : ["Pyth", "Chainlink"]) as source (source)}
             {@const price = snapshot?.prices.find((p) => p.source === source)}
@@ -189,7 +439,7 @@
 
     <aside class="flex min-w-0 flex-col gap-4" aria-label="Protection quote">
       <section class="border border-foreground" aria-labelledby="quote-heading">
-        <div class="flex items-center justify-between gap-3 border-b border-border p-[18px]"><h2 id="quote-heading" class="font-mono text-xs">{asset} · {side.toUpperCase()} {leverage ?? "—"}× · MANUAL</h2><Tag variant="light">Quote</Tag></div>
+        <div class="flex items-center justify-between gap-3 border-b border-border p-[18px]"><h2 id="quote-heading" class="font-mono text-xs">{asset} · {side.toUpperCase()} {leverage ?? "—"}× · {selectedPosition ? selectedPosition.venue.toUpperCase() : "MANUAL"}</h2><Tag variant="light">Quote</Tag></div>
         <div class="flex items-center justify-between gap-3 p-[18px]"><span class="text-eyebrow">Distance to limit</span><span class="font-mono text-2xl">{preview.distance === undefined ? "—" : `${side === "long" ? "−" : "+"}${(preview.distance / 100).toFixed(2)}%`}</span></div>
         <div class="px-[18px]">
           <KeyValue label="Limit">{usd(limit)}</KeyValue>
@@ -220,7 +470,20 @@
         </TableBody></Table>
       </section>
 
-      <div class="border-t border-border pt-4"><h2 class="text-eyebrow">Liquidates on</h2><p class="mt-2 text-sm leading-relaxed text-muted">Your exchange’s own oracle and margin rules. Airbag triggers on {isDemo ? "the controlled DEMO-SOL tape" : "Pyth or Chainlink"}, so the exchange can liquidate you without a payout. The limit starts 0.5% inside your approximate liquidation price to lower that risk.</p></div>
+      <div class="border-t border-border pt-4">
+        <h2 class="text-eyebrow">Liquidates on</h2>
+        <p class="mt-2 text-sm leading-relaxed text-muted">
+          {#if selectedPosition}
+            {selectedPosition.liqPriceSource}. Airbag triggers on Pyth or Chainlink, so basis risk
+            remains between the venue and Airbag prices.
+          {:else}
+            Your exchange’s own oracle and margin rules. Airbag triggers on {isDemo
+              ? "the controlled DEMO-SOL tape"
+              : "Pyth or Chainlink"}, so the exchange can liquidate you without a payout. The limit
+            starts 0.5% inside your approximate liquidation price to lower that risk.
+          {/if}
+        </p>
+      </div>
       <p class="font-mono text-[10px] leading-relaxed text-muted">VOLATILITY {parameters.volBps / 100}% · {snapshot?.volatilityOnChain ? "ON-CHAIN ASSET" : "DEFAULT (40% INITIAL VOLATILITY)"}<br />MARGIN {parameters.marginBps / 100}% · {snapshot?.configOnChain ? "ON-CHAIN CONFIG" : "DOCUMENTED DEFAULT"}<br />{snapshot?.capacity ? "VAULT CAPACITY CHECKED" : "VAULT CAPACITY UNAVAILABLE · RECHECK BEFORE BUYING"}<br />Minimum premium 0.10 aUSDC · Devnet test funds only</p>
     </aside>
   </div>
