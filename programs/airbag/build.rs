@@ -32,7 +32,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .join(", ");
     fs::write(
         out.join("program_id.rs"),
-        format!("pub static ID: pinocchio::Address = pinocchio::Address::new_from_array([{bytes}]);\n"),
+        format!(
+            "pub static ID: pinocchio::Address = pinocchio::Address::new_from_array([{bytes}]);\n"
+        ),
     )?;
 
     // Like the template, use Codama's Rust attributes as the IDL source.
