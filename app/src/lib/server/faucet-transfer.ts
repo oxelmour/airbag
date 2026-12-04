@@ -1,0 +1,165 @@
+import {
+  address,
+  createKeyPairSignerFromBytes,
+  createSolanaRpc,
+  createTransactionMessage,
+  getBase64EncodedWireTransaction,
+  pipe,
+  signTransactionMessageWithSigners,
+  setTransactionMessageFeePayerSigner,
+  setTransactionMessageLifetimeUsingBlockhash,
+  appendTransactionMessageInstructions,
+  type Address,
+  type Instruction,
+  type KeyPairSigner,
+} from "@solana/kit";
+import {
+  findAssociatedTokenPda,
+  getCreateAssociatedTokenIdempotentInstruction,
+  getTransferCheckedInstruction,
+  getTransferSolInstruction,
+  localnetDeployment,
+  TOKEN_PROGRAM_ADDRESS,
+} from "@airbag/sdk";
+
+export const FAUCET_TOKEN_AMOUNT = 1_000_000_000n;
+export const FAUCET_TOKEN_AMOUNT_UI = 1_000;
+export const FAUCET_SOL_AMOUNT = 10_000_000n;
+export const FAUCET_SOL_AMOUNT_UI = 0.01;
+export const FAUCET_SOL_THRESHOLD = 1_000_000_000n;
+export const WALLET_SOL_THRESHOLD = 5_000_000n;
+
+export function faucetSolPolicy(faucetBalance: bigint, walletBalance: bigint) {
+  const sponsoredFees = faucetBalance < FAUCET_SOL_THRESHOLD;
+  return {
+    sponsoredFees,
+    sendSol: !sponsoredFees && walletBalance < WALLET_SOL_THRESHOLD,
+  };
+}
+
+export function buildFaucetInstructions(options: {
+  faucet: KeyPairSigner;
+  wallet: Address;
+  mint: Address;
+  sourceTokenAccount: Address;
+  destinationTokenAccount: Address;
+  sendSol: boolean;
+}): Instruction[] {
+  return [
+    getCreateAssociatedTokenIdempotentInstruction({
+      payer: options.faucet,
+      ata: options.destinationTokenAccount,
+      owner: options.wallet,
+      mint: options.mint,
+    }),
+    getTransferCheckedInstruction({
+      source: options.sourceTokenAccount,
+      mint: options.mint,
+      destination: options.destinationTokenAccount,
+      authority: options.faucet,
+      amount: FAUCET_TOKEN_AMOUNT,
+      decimals: 6,
+    }),
+    ...(options.sendSol
+      ? [
+          getTransferSolInstruction({
+            source: options.faucet,
+            destination: options.wallet,
+            amount: FAUCET_SOL_AMOUNT,
+          }),
+        ]
+      : []),
+  ];
+}
+
+async function loadFaucetSigner(secret: string): Promise<KeyPairSigner> {
+  let bytes: unknown;
+  try {
+    bytes = JSON.parse(secret);
+  } catch {
+    throw new Error("Invalid faucet secret");
+  }
+  if (
+    !Array.isArray(bytes) ||
+    bytes.length !== 64 ||
+    !bytes.every((value) => Number.isInteger(value) && value >= 0 && value <= 255)
+  ) {
+    throw new Error("Invalid faucet secret");
+  }
+  return createKeyPairSignerFromBytes(new Uint8Array(bytes));
+}
+
+export async function sendFaucetClaim(
+  wallet: string,
+  options: { rpcUrl: string; secretKey: string }
+) {
+  const faucet = await loadFaucetSigner(options.secretKey);
+  const deployment = localnetDeployment as typeof localnetDeployment & { faucet?: string };
+  if (!deployment.faucet || faucet.address !== deployment.faucet) {
+    throw new Error("Faucet key does not match local deployment");
+  }
+  const mint = address(deployment.mint);
+  const recipient = address(wallet);
+  const rpc = createSolanaRpc(options.rpcUrl);
+  const [sourceTokenAccount] = await findAssociatedTokenPda({
+    owner: faucet.address,
+    mint,
+    tokenProgram: TOKEN_PROGRAM_ADDRESS,
+  });
+  const [destinationTokenAccount] = await findAssociatedTokenPda({
+    owner: recipient,
+    mint,
+    tokenProgram: TOKEN_PROGRAM_ADDRESS,
+  });
+
+  const sourceAccount = (
+    await rpc
+      .getAccountInfo(sourceTokenAccount, { encoding: "base64", commitment: "confirmed" })
+      .send()
+  ).value;
+  if (!sourceAccount || sourceAccount.owner !== TOKEN_PROGRAM_ADDRESS) {
+    throw new Error("Faucet token account is not initialized");
+  }
+  const [faucetLamports, walletLamports, lifetime] = await Promise.all([
+    rpc.getBalance(faucet.address, { commitment: "confirmed" }).send(),
+    rpc.getBalance(recipient, { commitment: "confirmed" }).send(),
+    rpc.getLatestBlockhash({ commitment: "confirmed" }).send(),
+  ]);
+  const solPolicy = faucetSolPolicy(faucetLamports.value, walletLamports.value);
+  const instructions = buildFaucetInstructions({
+    faucet,
+    wallet: recipient,
+    mint,
+    sourceTokenAccount,
+    destinationTokenAccount,
+    sendSol: solPolicy.sendSol,
+  });
+  const message = pipe(
+    createTransactionMessage({ version: 0 }),
+    (value) => setTransactionMessageFeePayerSigner(faucet, value),
+    (value) => setTransactionMessageLifetimeUsingBlockhash(lifetime.value, value),
+    (value) => appendTransactionMessageInstructions(instructions, value)
+  );
+  const wire = getBase64EncodedWireTransaction(await signTransactionMessageWithSigners(message));
+  const simulation = await rpc
+    .simulateTransaction(wire, { encoding: "base64", commitment: "confirmed", sigVerify: true })
+    .send();
+  if (simulation.value.err) throw new Error("Faucet transfer simulation failed");
+  const signature = await rpc
+    .sendTransaction(wire, { encoding: "base64", preflightCommitment: "confirmed" })
+    .send();
+  for (let attempt = 0; attempt < 120; attempt++) {
+    const status = (await rpc.getSignatureStatuses([signature]).send()).value[0];
+    if (status?.err) throw new Error("Faucet transaction failed");
+    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") {
+      return {
+        signature,
+        usdcAmount: FAUCET_TOKEN_AMOUNT_UI,
+        solAmount: solPolicy.sendSol ? FAUCET_SOL_AMOUNT_UI : 0,
+        sponsoredFees: solPolicy.sponsoredFees,
+      };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("Faucet confirmation timed out");
+}

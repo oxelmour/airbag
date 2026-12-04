@@ -1,6 +1,14 @@
 // Shared SDK entrypoint. Regenerate the Codama client with `pnpm gen` from the repo root.
 export const SDK_PACKAGE = "@airbag/sdk";
 export { default as localnetDeployment } from "../../../deployments/localnet.json";
+export {
+  ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+  TOKEN_PROGRAM_ADDRESS,
+  findAssociatedTokenPda,
+  getCreateAssociatedTokenIdempotentInstruction,
+  getTransferCheckedInstruction,
+} from "@solana-program/token";
+export { getTransferSolInstruction } from "@solana-program/system";
 export { buildObserveInstruction } from "./observe.js";
 export type { ObserveGroup } from "./observe.js";
 

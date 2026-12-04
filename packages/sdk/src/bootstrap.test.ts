@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  FAUCET_FLOAT_AMOUNT,
+  FAUCET_LOCAL_SOL_TARGET,
   deriveBootstrapAddresses,
+  faucetFloatNeeded,
+  faucetLocalSolNeeded,
   seedDepositNeeded,
   tapeGrowthRemaining,
   validateCluster,
@@ -28,5 +32,16 @@ describe("bootstrap decisions", () => {
     expect(() => validateCluster("localnet", "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp")).toThrow();
     expect(() => validateCluster("../outside", "local")).toThrow();
     expect(() => validateCluster("localnet", "local")).not.toThrow();
+  });
+  it("tops up the faucet float only when below one million aUSDC", () => {
+    expect(faucetFloatNeeded(0n)).toBe(FAUCET_FLOAT_AMOUNT);
+    expect(faucetFloatNeeded(250_000_000_000n)).toBe(750_000_000_000n);
+    expect(faucetFloatNeeded(FAUCET_FLOAT_AMOUNT)).toBe(0n);
+    expect(faucetFloatNeeded(FAUCET_FLOAT_AMOUNT + 1n)).toBe(0n);
+  });
+  it("funds local SOL only on localnet and tops up idempotently", () => {
+    expect(faucetLocalSolNeeded("localnet", 0n)).toBe(FAUCET_LOCAL_SOL_TARGET);
+    expect(faucetLocalSolNeeded("localnet", FAUCET_LOCAL_SOL_TARGET)).toBe(0n);
+    expect(faucetLocalSolNeeded("devnet", 0n)).toBe(0n);
   });
 });

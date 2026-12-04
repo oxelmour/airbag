@@ -13,7 +13,19 @@ import {
 } from "./generated/client/index.js";
 
 export const TAPE_SIZE = 32786;
+export const FAUCET_FLOAT_AMOUNT = 1_000_000_000_000n;
+export const FAUCET_LOCAL_SOL_TARGET = 2_000_000_000n;
 export const seedDepositNeeded = (lpExists: boolean) => !lpExists;
+
+export function faucetFloatNeeded(balance: bigint) {
+  return balance >= FAUCET_FLOAT_AMOUNT ? 0n : FAUCET_FLOAT_AMOUNT - balance;
+}
+
+export function faucetLocalSolNeeded(cluster: string, balance: bigint) {
+  return cluster !== "localnet" || balance >= FAUCET_LOCAL_SOL_TARGET
+    ? 0n
+    : FAUCET_LOCAL_SOL_TARGET - balance;
+}
 
 export function tapeGrowthRemaining(size: number) {
   if (!Number.isInteger(size) || size < 10240 || size > TAPE_SIZE)
