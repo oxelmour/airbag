@@ -1,10 +1,9 @@
 import type { Cover, PriceTape } from "@airbag/sdk";
 
-export type TickFeed = Readonly<{
-  assetId: PriceTape["assetId"];
-  source: "pyth" | "chainlink";
-  publishTime: bigint;
-}>;
+type TickFeedBase = Readonly<{ assetId: PriceTape["assetId"]; publishTime: bigint }>;
+export type TickFeed =
+  | (TickFeedBase & Readonly<{ source: "pyth"; price: bigint; confidence: bigint }>)
+  | (TickFeedBase & Readonly<{ source: "chainlink" }>);
 
 /** Populated tape slots only, decoded by the caller; prices are USD x 1e8. */
 export type TickTapeEntry = Readonly<{ price: bigint; ts: number; source: 0 | 1 | 2 }>;
@@ -33,6 +32,8 @@ export type TickAction =
   | { type: "expire"; cover: Readonly<Cover> }
   | { type: "setDemoPrice"; price: bigint };
 
+const MAX_PYTH_CONFIDENCE_BPS = 200n;
+
 /** Plan actions from one snapshot. The executor owns I/O and successful-action state. */
 export function decideTick({ now, feeds, tapes, covers, demo }: TickInput): TickAction[] {
   const actions: TickAction[] = [];
@@ -42,6 +43,7 @@ export function decideTick({ now, feeds, tapes, covers, demo }: TickInput): Tick
   const observedAssets = new Set<number>();
   const pendingExpiries = new Set<Readonly<Cover>>();
   for (const feed of feeds) {
+    if (!isFeedEligible(feed)) continue;
     const tape = tapesByAsset.get(feed.assetId);
     if (!tape) continue;
     const lastTs = feed.source === "pyth" ? tape.lastTsPyth : tape.lastTsChainlink;
@@ -88,4 +90,11 @@ export function decideTick({ now, feeds, tapes, covers, demo }: TickInput): Tick
     actions.push({ type: "setDemoPrice", price: demo.price + boundedStep });
   }
   return actions;
+}
+
+function isFeedEligible(feed: TickFeed): boolean {
+  if (feed.source !== "pyth") return true;
+  // Match MAX_PYTH_CONFIDENCE_BPS in programs/airbag/src/oracle.rs; only a strict excess is rejected.
+  const absolutePrice = feed.price < 0n ? -feed.price : feed.price;
+  return feed.confidence * 10_000n <= absolutePrice * MAX_PYTH_CONFIDENCE_BPS;
 }

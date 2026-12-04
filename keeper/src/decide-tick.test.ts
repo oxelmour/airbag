@@ -3,7 +3,7 @@ import { AIRBAG_PROGRAM_ADDRESS, COVER_DISCRIMINATOR, PRICE_TAPE_DISCRIMINATOR }
 import type { Cover } from "@airbag/sdk";
 
 import { decideTick } from "./index.js";
-import type { TickInput, TickTape } from "./index.js";
+import type { TickFeed, TickInput, TickTape } from "./index.js";
 
 const cover: Cover = {
   discriminator: COVER_DISCRIMINATOR,
@@ -36,6 +36,17 @@ function tick(input: Partial<TickInput> = {}) {
   return decideTick({ now: 150n, feeds: [], tapes: [tape], covers: [cover], ...input });
 }
 
+function pythFeed(
+  publishTime: bigint,
+  {
+    assetId = 0,
+    price = 10_000n,
+    confidence = 100n,
+  }: Partial<Pick<Extract<TickFeed, { source: "pyth" }>, "assetId" | "price" | "confidence">> = {}
+): Extract<TickFeed, { source: "pyth" }> {
+  return { assetId, source: "pyth", publishTime, price, confidence };
+}
+
 describe("decideTick", () => {
   it("records the last in-window update before settling an expired cover", () => {
     expect(
@@ -65,10 +76,7 @@ describe("decideTick", () => {
   it("observes an asset when only Pyth is newer than its source timestamp", () => {
     expect(
       tick({
-        feeds: [
-          { assetId: 0, source: "pyth", publishTime: 91n },
-          { assetId: 0, source: "chainlink", publishTime: 95n },
-        ],
+        feeds: [pythFeed(91n), { assetId: 0, source: "chainlink", publishTime: 95n }],
       })
     ).toEqual([{ type: "observe", assetIds: [0] }]);
   });
@@ -77,10 +85,7 @@ describe("decideTick", () => {
     expect(
       tick({
         tapes: [{ ...tape, lastTsPyth: 100 }],
-        feeds: [
-          { assetId: 0, source: "pyth", publishTime: 100n },
-          { assetId: 0, source: "chainlink", publishTime: 96n },
-        ],
+        feeds: [pythFeed(100n), { assetId: 0, source: "chainlink", publishTime: 96n }],
       })
     ).toEqual([{ type: "observe", assetIds: [0] }]);
   });
@@ -88,10 +93,7 @@ describe("decideTick", () => {
   it("does nothing when both sources are unchanged or older", () => {
     expect(
       tick({
-        feeds: [
-          { assetId: 0, source: "pyth", publishTime: 90n },
-          { assetId: 0, source: "chainlink", publishTime: 94n },
-        ],
+        feeds: [pythFeed(90n), { assetId: 0, source: "chainlink", publishTime: 94n }],
       })
     ).toEqual([]);
   });
@@ -106,7 +108,7 @@ describe("decideTick", () => {
           { ...cover, assetId },
         ]),
         feeds: assetIds.flatMap((assetId) => [
-          { assetId, source: "pyth" as const, publishTime: 96n },
+          pythFeed(96n, { assetId }),
           { assetId, source: "chainlink" as const, publishTime: 96n },
         ]),
       })
@@ -118,7 +120,7 @@ describe("decideTick", () => {
   });
 
   it("observes pending covers and covers exactly at expiry", () => {
-    const feeds = [{ assetId: 0, source: "pyth" as const, publishTime: 96n }];
+    const feeds = [pythFeed(96n)];
     expect(tick({ now: 99n, feeds })).toEqual([{ type: "observe", assetIds: [0] }]);
     expect(tick({ now: 200n, feeds })).toEqual([{ type: "observe", assetIds: [0] }]);
     expect(tick({ now: 201n, feeds })).toEqual([{ type: "observe", assetIds: [0] }]);
@@ -127,10 +129,7 @@ describe("decideTick", () => {
   it("skips feeds without an open cover for that asset", () => {
     expect(
       tick({
-        feeds: [
-          { assetId: 0, source: "pyth", publishTime: 96n },
-          { assetId: 1, source: "chainlink", publishTime: 96n },
-        ],
+        feeds: [pythFeed(96n), { assetId: 1, source: "chainlink", publishTime: 96n }],
         covers: [],
       })
     ).toEqual([]);
@@ -260,7 +259,7 @@ describe("decideTick", () => {
       tick({
         now: 201n,
         covers: [{ ...cover, state }],
-        feeds: [{ assetId: 0, source: "pyth", publishTime: 96n }],
+        feeds: [pythFeed(96n)],
         tapes: [
           { ...tape, count: 1, head: 1, entries: [{ price: cover.limit, ts: 110, source: 0 }] },
         ],
@@ -269,9 +268,7 @@ describe("decideTick", () => {
   });
 
   it("defers decisions for an asset whose tape snapshot is missing", () => {
-    expect(
-      tick({ now: 201n, tapes: [], feeds: [{ assetId: 0, source: "pyth", publishTime: 96n }] })
-    ).toEqual([]);
+    expect(tick({ now: 201n, tapes: [], feeds: [pythFeed(96n)] })).toEqual([]);
   });
 
   it("expires an untouched cover strictly after expiry", () => {
@@ -283,9 +280,11 @@ describe("decideTick", () => {
     "expires immediately when %s has no newer update at or before expiry",
     (source) => {
       for (const publishTime of [90n, 201n]) {
-        expect(tick({ now: 202n, feeds: [{ assetId: 0, source, publishTime }] })).toEqual([
-          { type: "expire", cover },
-        ]);
+        const feed =
+          source === "pyth"
+            ? pythFeed(publishTime)
+            : { assetId: 0, source: "chainlink" as const, publishTime };
+        expect(tick({ now: 202n, feeds: [feed] })).toEqual([{ type: "expire", cover }]);
       }
     }
   );
@@ -296,12 +295,53 @@ describe("decideTick", () => {
       tick({
         now: 201n,
         covers: [earlier, cover],
-        feeds: [{ assetId: 0, source: "pyth", publishTime: 199n }],
+        feeds: [pythFeed(199n)],
       })
     ).toEqual([
       { type: "observe", assetIds: [0] },
       { type: "expire", cover: earlier },
     ]);
+  });
+
+  it("does not let an over-wide Pyth update defer expiry after Chainlink records its in-window price", () => {
+    const widePyth = {
+      assetId: 0,
+      source: "pyth" as const,
+      publishTime: 199n,
+      price: 10_000n,
+      confidence: 201n,
+    };
+    const chainlink = { assetId: 0, source: "chainlink" as const, publishTime: 199n };
+    const tapeAt198 = { ...tape, lastTsPyth: 198, lastTsChainlink: 198 };
+
+    expect(tick({ now: 201n, tapes: [tapeAt198], feeds: [widePyth, chainlink] })).toEqual([
+      { type: "observe", assetIds: [0] },
+    ]);
+    expect(
+      tick({
+        now: 204n,
+        tapes: [
+          {
+            ...tapeAt198,
+            lastTsChainlink: 199,
+            count: 1,
+            head: 1,
+            entries: [{ price: cover.limit + 1n, ts: 199, source: 1 }],
+          },
+        ],
+        feeds: [widePyth, chainlink],
+      })
+    ).toEqual([{ type: "expire", cover }]);
+  });
+
+  it("keeps an unrecorded Pyth update at exactly 2% eligible", () => {
+    expect(
+      tick({
+        now: 201n,
+        tapes: [{ ...tape, lastTsPyth: 198 }],
+        feeds: [pythFeed(199n, { price: 10_000n, confidence: 200n })],
+      })
+    ).toEqual([{ type: "observe", assetIds: [0] }]);
   });
 
   it("steps the demo price once every ten seconds, even without covers", () => {
@@ -353,9 +393,7 @@ describe("decideTick", () => {
     const input: TickInput = Object.freeze({
       now: 150n,
       covers: Object.freeze([Object.freeze({ ...cover }), touched, expired]),
-      feeds: Object.freeze([
-        Object.freeze({ assetId: 0, source: "pyth" as const, publishTime: 96n }),
-      ]),
+      feeds: Object.freeze([Object.freeze(pythFeed(96n))]),
       tapes: Object.freeze([
         Object.freeze({ ...tape, entries: Object.freeze([]) }),
         Object.freeze({ ...tape, assetId: 1, head: 1, count: 1, entries }),
