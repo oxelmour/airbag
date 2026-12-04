@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isAddress } from "@solana/kit";
   import { onMount } from "svelte";
   import {
     defaultLimit,
@@ -11,6 +12,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Card } from "$lib/components/ui/card";
   import { Chip } from "$lib/components/ui/chip";
+  import * as Field from "$lib/components/ui/field";
   import { Input } from "$lib/components/ui/input";
   import { KeyValue } from "$lib/components/ui/key-value";
   import { PixelIcon } from "$lib/components/ui/pixel-icon";
@@ -39,6 +41,8 @@
   let venueErrors = $state.raw<{ venue: Venue; error: string }[]>([]);
   let selectedPosition = $state.raw<Position | null>(null);
   let importError = $state("");
+  let walletError = $state("");
+  let completedLookupWallet = $state("");
   let importing = $state(false);
   let snapshot = $state.raw<MarketSnapshot | null>(null);
   let pollingError = $state("");
@@ -74,6 +78,9 @@
   }));
   const expiry = $derived(now ? new Date((now + parameters.activationDelaySecs + Number(selectedWindow)) * 1_000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", hour12: false }) : "—");
   const premium = $derived(preview.quote ? `${money(preview.quote.premium)} aUSDC` : "—");
+  const walletInvalid = $derived(
+    Boolean(walletError) || (walletInput.trim() !== "" && !isAddress(walletInput.trim()))
+  );
 
   function changeAsset(value: string) {
     if (!(value in MARKETS)) return;
@@ -149,13 +156,19 @@
   async function importWallet(event: SubmitEvent) {
     event.preventDefault();
     importError = "";
+    walletError = "";
     importedPositions = [];
     venueErrors = [];
     selectedPosition = null;
     limitOverride = undefined;
+    completedLookupWallet = "";
     const wallet = walletInput.trim();
     if (!wallet) {
-      importError = "Enter a Solana wallet address.";
+      walletError = "Enter a Solana wallet address.";
+      return;
+    }
+    if (!isAddress(wallet)) {
+      walletError = "Enter a valid Solana wallet address.";
       return;
     }
 
@@ -176,6 +189,7 @@
       if (!isPositionsResponse(body)) throw new Error("Position service returned invalid data.");
       importedPositions = body.positions;
       venueErrors = body.errors;
+      completedLookupWallet = wallet;
     } catch (error) {
       importError = error instanceof Error ? error.message : "Position import failed.";
     } finally {
@@ -257,21 +271,31 @@
         {#if entryMode === "import"}
           <div class="mt-5 flex flex-col gap-5">
             <form class="flex flex-col gap-3 sm:flex-row sm:items-end" onsubmit={importWallet}>
-              <div class="flex min-w-0 flex-1 flex-col gap-2">
-                <label for="import-wallet" class="text-eyebrow">Solana wallet address</label>
-                <Input
-                  id="import-wallet"
-                  type="text"
-                  bind:value={walletInput}
-                  autocomplete="off"
-                  autocapitalize="off"
-                  spellcheck="false"
-                  placeholder="Paste a wallet address"
-                />
-              </div>
-              <Button type="submit" variant="outline" disabled={importing}>
-                {importing ? "Loading venues…" : "Load positions"}
-              </Button>
+              <Field.FieldGroup class="sm:flex-row sm:items-end">
+                <Field.Field data-invalid={walletInvalid} class="min-w-0 flex-1">
+                  <label for="import-wallet" class="text-eyebrow">Solana wallet address</label>
+                  <Input
+                    id="import-wallet"
+                    type="text"
+                    bind:value={walletInput}
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    placeholder="Paste a wallet address"
+                    aria-invalid={walletInvalid}
+                    aria-describedby={walletInvalid ? "import-wallet-error" : undefined}
+                    oninput={() => (walletError = "")}
+                  />
+                  {#if walletInvalid}
+                    <p id="import-wallet-error" class="text-sm text-danger" role="alert">
+                      {walletError || "Enter a valid Solana wallet address."}
+                    </p>
+                  {/if}
+                </Field.Field>
+                <Button type="submit" variant="outline" disabled={importing}>
+                  {importing ? "Loading venues…" : "Load positions"}
+                </Button>
+              </Field.FieldGroup>
             </form>
             <div class="flex flex-col gap-1 text-xs leading-relaxed text-muted">
               <p>Pacifica: {PACIFICA_WALLET_HINT}</p>
@@ -307,7 +331,7 @@
                         </Button>
                       {:else}
                         <Tag variant="light">
-                          {imported.covered ? "Liquidation unavailable" : "Coverage soon"}
+                          {imported.covered ? "Liquidation unavailable" : "Coverage coming soon"}
                         </Tag>
                       {/if}
                     </div>
@@ -330,7 +354,7 @@
                   </Card>
                 {/each}
               </div>
-            {:else if walletInput && !importError && !venueErrors.length && !importing}
+            {:else if completedLookupWallet && completedLookupWallet === walletInput.trim() && !importError && !venueErrors.length && !importing}
               <p class="text-sm text-muted" role="status">No open positions found for this wallet.</p>
             {/if}
           </div>
