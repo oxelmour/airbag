@@ -12,6 +12,7 @@ import { handleFaucet } from "./faucet.js";
 import {
   buildFaucetInstructions,
   FAUCET_SOL_THRESHOLD,
+  FaucetTransferError,
   faucetSolPolicy,
   WALLET_SOL_THRESHOLD,
 } from "./faucet-transfer.js";
@@ -137,20 +138,69 @@ describe("POST /api/faucet", () => {
     expect(transfer).toHaveBeenCalledOnce();
   });
 
-  it("releases the reservation when a transfer fails so the wallet can retry", async () => {
+  it("releases the reservation when failure is known to be pre-submit", async () => {
     const rateLimiter = createFaucetRateLimiter(makeFaucetRedis());
-    const transfer = vi.fn().mockRejectedValueOnce(new Error("RPC unavailable")).mockResolvedValue({
-      signature: "signature",
-      usdcAmount: 1_000,
-      solAmount: 0.01,
-      sponsoredFees: false,
-    });
+    const transfer = vi
+      .fn()
+      .mockRejectedValueOnce(new FaucetTransferError("not-submitted"))
+      .mockResolvedValue({
+        signature: "signature",
+        usdcAmount: 1_000,
+        solAmount: 0.01,
+        sponsoredFees: false,
+      });
 
     const failed = await handleFaucet(options({ rateLimiter, transfer }));
     const retried = await handleFaucet(options({ rateLimiter, transfer }));
 
     expect(failed.status).toBe(502);
     expect(retried.status).toBe(200);
+    expect(transfer).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["confirmation timeout", "uncertain"],
+    ["status RPC error after submit", "uncertain"],
+  ] as const)("keeps the reservation after a submitted transfer %s", async (_label, kind) => {
+    const rateLimiter = createFaucetRateLimiter(makeFaucetRedis());
+    const transfer = vi.fn(async () => {
+      throw new FaucetTransferError(kind, "signature-123");
+    });
+    const logUncertain = vi.fn();
+
+    const failed = await handleFaucet(options({ rateLimiter, transfer, logUncertain }));
+    const retry = await handleFaucet(options({ rateLimiter, transfer, logUncertain }));
+
+    expect(failed.status).toBe(502);
+    expect(await failed.json()).toMatchObject({
+      error: "Claim outcome uncertain; wait before retrying.",
+    });
+    expect(retry.status).toBe(429);
+    expect(transfer).toHaveBeenCalledOnce();
+    expect(logUncertain).toHaveBeenCalledOnce();
+    expect(logUncertain).toHaveBeenCalledWith("signature-123");
+  });
+
+  it.each([
+    ["preflight rejection", "preflight-rejected"],
+    ["pre-submit failure", "not-submitted"],
+  ] as const)("releases the reservation after a definite %s", async (_label, kind) => {
+    const rateLimiter = createFaucetRateLimiter(makeFaucetRedis());
+    const transfer = vi
+      .fn()
+      .mockRejectedValueOnce(new FaucetTransferError(kind))
+      .mockResolvedValue({
+        signature: "signature-456",
+        usdcAmount: 1_000,
+        solAmount: 0.01,
+        sponsoredFees: false,
+      });
+
+    const failed = await handleFaucet(options({ rateLimiter, transfer }));
+    const retry = await handleFaucet(options({ rateLimiter, transfer }));
+
+    expect(failed.status).toBe(502);
+    expect(retry.status).toBe(200);
     expect(transfer).toHaveBeenCalledTimes(2);
   });
 

@@ -36,6 +36,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
         console.warn(message);
       }
     },
+    logUncertain: (signature) => console.error(signature),
     transfer: (wallet) => sendFaucetClaim(wallet, { rpcUrl, secretKey: faucetSecretKey }),
   });
 };

@@ -1,5 +1,6 @@
 import { isAddress } from "@solana/kit";
 
+import { FaucetTransferError } from "./faucet-transfer.js";
 import type { FaucetRateLimiter } from "./faucet-rate-limit.js";
 
 const DEV_TURNSTILE_SECRET = "1x0000000000000000000000000000000AA";
@@ -45,6 +46,7 @@ export async function handleFaucet(options: {
   rateLimiter: FaucetRateLimiter | null;
   verifyTurnstile: (token: string, secret: string, clientIp: string) => Promise<boolean>;
   transfer: (wallet: string) => Promise<FaucetClaim>;
+  logUncertain?: (signature: string) => void;
   warn?: (message: string) => void;
 }): Promise<Response> {
   let payload: unknown;
@@ -109,7 +111,14 @@ export async function handleFaucet(options: {
 
   try {
     return jsonResponse(await options.transfer(body.wallet), 200);
-  } catch {
+  } catch (error) {
+    const outcome = error instanceof FaucetTransferError ? error.outcome : "uncertain";
+    if (outcome === "uncertain") {
+      if (error instanceof FaucetTransferError && error.signature) {
+        options.logUncertain?.(error.signature);
+      }
+      return jsonResponse({ error: "Claim outcome uncertain; wait before retrying." }, 502);
+    }
     if (releaseReservation) {
       try {
         await releaseReservation();
