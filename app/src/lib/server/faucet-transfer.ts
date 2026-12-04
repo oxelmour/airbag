@@ -33,7 +33,8 @@ export const FAUCET_SOL_AMOUNT_UI = 0.01;
 export const FAUCET_SOL_THRESHOLD = 1_000_000_000n;
 export const WALLET_SOL_THRESHOLD = 5_000_000n;
 
-export type FaucetTransferFailure = "not-submitted" | "preflight-rejected" | "uncertain";
+export type FaucetTransferFailure =
+  "not-submitted" | "preflight-rejected" | "confirmed-failure" | "uncertain";
 
 export class FaucetTransferError extends Error {
   constructor(
@@ -57,6 +58,9 @@ export function isFaucetStatusConfirmed(
 ): boolean {
   return status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized";
 }
+
+type FaucetRpc = ReturnType<typeof createSolanaRpc>;
+type FaucetRpcFactory = (rpcUrl: string) => FaucetRpc;
 
 export function faucetSolPolicy(faucetBalance: bigint, walletBalance: bigint) {
   const sponsoredFees = faucetBalance < FAUCET_SOL_THRESHOLD;
@@ -120,19 +124,28 @@ async function loadFaucetSigner(secret: string): Promise<KeyPairSigner> {
 
 export async function sendFaucetClaim(
   wallet: string,
-  options: { rpcUrl: string; secretKey: string }
+  options: { rpcUrl: string; secretKey: string },
+  dependencies: {
+    deployment?: typeof localnetDeployment & { faucet?: string };
+    createRpc?: FaucetRpcFactory;
+    wait?: (milliseconds: number) => Promise<void>;
+  } = {}
 ) {
+  const deployment = dependencies.deployment ?? localnetDeployment;
+  const createRpc = dependencies.createRpc ?? createSolanaRpc;
+  const wait =
+    dependencies.wait ??
+    ((milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
   let submitted = false;
   let signature: Signature | undefined;
   try {
     const faucet = await loadFaucetSigner(options.secretKey);
-    const deployment = localnetDeployment as typeof localnetDeployment & { faucet?: string };
     if (!deployment.faucet || faucet.address !== deployment.faucet) {
       throw new Error("Faucet key does not match local deployment");
     }
     const mint = address(deployment.mint);
     const recipient = address(wallet);
-    const rpc = createSolanaRpc(options.rpcUrl);
+    const rpc = createRpc(options.rpcUrl);
     const [sourceTokenAccount] = await findAssociatedTokenPda({
       owner: faucet.address,
       mint,
@@ -195,7 +208,8 @@ export async function sendFaucetClaim(
     signature = submittedSignature;
     for (let attempt = 0; attempt < 120; attempt++) {
       const status = (await rpc.getSignatureStatuses([signature]).send()).value[0];
-      if (isFaucetStatusConfirmed(status)) {
+      if (status && isFaucetStatusConfirmed(status)) {
+        if (status.err) throw new FaucetTransferError("confirmed-failure", signature);
         return {
           signature,
           usdcAmount: FAUCET_TOKEN_AMOUNT_UI,
@@ -203,7 +217,7 @@ export async function sendFaucetClaim(
           sponsoredFees: solPolicy.sponsoredFees,
         };
       }
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await wait(250);
     }
     throw new FaucetTransferError("uncertain", signature);
   } catch (error) {
