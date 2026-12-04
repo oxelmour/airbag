@@ -6,6 +6,7 @@
     "@lucasmarkes/hairline": "file:vendor/lucasmarkes-hairline-0.5.1.tgz",
     "@lucide/svelte": "^1.85.0",
     "@solana/kit": "8.5.0",
+    "@solana/kit-plugin-wallet": "0.22.0",
     "@vercel/analytics": "file:vendor/vercel-analytics-2.0.1.tgz",
     "bits-ui": "^2.22.0",
     "clsx": "^2.1.1",

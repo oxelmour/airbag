@@ -27,7 +27,7 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
     request,
     clientIp: getClientAddress(),
     development: dev,
-    turnstileSecret: env.TURNSTILE_SECRET_KEY,
+    turnstileSecret: dev ? undefined : env.TURNSTILE_SECRET_KEY,
     rateLimiter: getRateLimiter(),
     verifyTurnstile,
     warn: (message) => {
