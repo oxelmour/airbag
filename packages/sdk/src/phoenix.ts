@@ -41,6 +41,14 @@ const phoenixStateResponseSchema = z.object({
       z.object({
         subaccountIndex: z.number().int().nonnegative().safe(),
         collateral: decimalValue.pipe(z.number().nonnegative()).optional(),
+        spotCollaterals: z
+          .array(
+            z.object({
+              symbol: z.string().trim().min(1),
+              balance: decimalValue,
+            })
+          )
+          .default([]),
         positions: z.array(phoenixPositionSchema).default([]),
         margin: z
           .object({
@@ -190,8 +198,13 @@ export async function fetchPhoenixPositions(
               // Quote collateral uses six decimals. Cross collateral is shared
               // across positions, so the importer must ask for their margin.
               // https://docs.phoenix.trade/sdk/native-sol-collateral
+              const hasNonQuoteSpotCollateral = subaccount.spotCollaterals.some(
+                ({ symbol, balance }) => symbol.toUpperCase() !== "USDC" && balance !== 0
+              );
               const margin =
-                subaccount.subaccountIndex > 0 && subaccount.collateral !== undefined
+                subaccount.subaccountIndex > 0 &&
+                subaccount.collateral !== undefined &&
+                !hasNonQuoteSpotCollateral
                   ? subaccount.collateral / 1_000_000
                   : null;
               return mapPhoenixPosition(
