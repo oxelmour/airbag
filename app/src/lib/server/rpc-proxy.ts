@@ -89,30 +89,12 @@ export async function handleRpcProxy(options: {
     return jsonResponse({ error: { code: -32000, message: "RPC proxy is not configured" } }, 503);
   }
 
-  if (rateLimiter) {
-    try {
-      const decision = await rateLimiter.limit(clientIp);
-      if (!decision.allowed) {
-        const retryAfter = decision.retryAfterSeconds ?? 1;
-        return jsonResponse({ error: { code: -32005, message: "Rate limit exceeded" } }, 429, {
-          "retry-after": String(retryAfter),
-        });
-      }
-    } catch {
-      return jsonResponse(
-        { error: { code: -32000, message: "RPC rate limiting is unavailable" } },
-        503
-      );
-    }
-  } else if (development) {
-    warn?.("Upstash Redis is not configured; RPC rate limiting is disabled in development.");
-  } else {
+  if (!rateLimiter && !development) {
     return jsonResponse(
       { error: { code: -32000, message: "RPC rate limiting is not configured" } },
       503
     );
   }
-
   let payload: unknown;
   try {
     payload = await request.json();
@@ -127,6 +109,28 @@ export async function handleRpcProxy(options: {
       return jsonResponse({ error: { code: -32600, message: error.message } }, error.status);
     }
     throw error;
+  }
+
+  if (rateLimiter) {
+    try {
+      const decision = await rateLimiter.limit(
+        clientIp,
+        Array.isArray(payload) ? payload.length : 1
+      );
+      if (!decision.allowed) {
+        const retryAfter = decision.retryAfterSeconds ?? 1;
+        return jsonResponse({ error: { code: -32005, message: "Rate limit exceeded" } }, 429, {
+          "retry-after": String(retryAfter),
+        });
+      }
+    } catch {
+      return jsonResponse(
+        { error: { code: -32000, message: "RPC rate limiting is unavailable" } },
+        503
+      );
+    }
+  } else if (development) {
+    warn?.("Upstash Redis is not configured; RPC rate limiting is disabled in development.");
   }
 
   try {
