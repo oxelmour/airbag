@@ -95,6 +95,60 @@ describe("fetchPhoenixPositions with documented response fixtures", () => {
     });
   });
 
+  it("does not report zero margin for isolated positions backed by native SOL", async () => {
+    const isolated = {
+      ...fixture.snapshot.subaccounts[1],
+      collateral: "0",
+      spotCollaterals: [
+        {
+          assetIndex: 4294901760,
+          symbol: "SOL",
+          balance: "1000000000",
+          decimals: 9,
+          maxBalance: "1000000000000",
+        },
+      ],
+    };
+    const result = await fetchPhoenixPositions(WALLET, {
+      fetch: async (input) =>
+        input.toString().includes("/trader/state/")
+          ? jsonResponse({ ...fixture, snapshot: { ...fixture.snapshot, subaccounts: [isolated] } })
+          : recordedFetch()(input),
+    });
+
+    expect(result).toEqual({
+      venue: "phoenix",
+      positions: [expect.objectContaining({ margin: null, marginMode: "isolated" })],
+    });
+  });
+
+  it("does not understate mixed quote and native SOL collateral", async () => {
+    const isolated = {
+      ...fixture.snapshot.subaccounts[1],
+      collateral: "2500000",
+      spotCollaterals: [
+        {
+          assetIndex: 4294901760,
+          symbol: "SOL",
+          balance: "1000000000",
+          decimals: 9,
+          maxBalance: "1000000000000",
+        },
+      ],
+    };
+    const result = await fetchPhoenixPositions(WALLET, {
+      fetch: async (input) =>
+        input.toString().includes("/trader/state/")
+          ? jsonResponse({ ...fixture, snapshot: { ...fixture.snapshot, subaccounts: [isolated] } })
+          : recordedFetch()(input),
+    });
+
+    expect(result).toEqual({
+      venue: "phoenix",
+      positions: [expect.objectContaining({ margin: null, marginMode: "isolated" })],
+    });
+  });
+
   it("returns an error entry when the state request fails", async () => {
     const result = await fetchPhoenixPositions(WALLET, {
       fetch: async () => jsonResponse({ error: "unavailable" }, 503),
