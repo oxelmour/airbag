@@ -49,6 +49,8 @@ describe("quotePremium", () => {
   });
 
   it.each([
+    { windowSecs: 301, isDemo: true },
+    { windowSecs: 900, isDemo: true },
     { windowSecs: 899 },
     { windowSecs: 604_801 },
     { windowSecs: 299, isDemo: true },

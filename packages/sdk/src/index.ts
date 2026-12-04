@@ -1,5 +1,7 @@
 // Shared SDK entrypoint. Regenerate the Codama client with `pnpm gen` from the repo root.
 export const SDK_PACKAGE = "@airbag/sdk";
+export { buildObserveInstruction } from "./observe.js";
+export type { ObserveGroup } from "./observe.js";
 
 export * from "./generated/client/index.js";
 
