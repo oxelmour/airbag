@@ -3,6 +3,23 @@
 import { AIRBAG_PROGRAM_ADDRESS } from "@airbag/sdk";
 
 export { decideTick } from "./decide-tick.js";
+export { nextVolatility, realizedVol } from "./volatility.js";
+export { decodeEvents } from "./events.js";
+export type { KeeperEvent } from "./events.js";
+export {
+  applyEvents,
+  emptyIndexState,
+  getCoversByOwner,
+  getStats,
+  getVaultActivity,
+} from "./indexer.js";
+export type {
+  AssetStats,
+  IndexedCover,
+  IndexedEvent,
+  KeeperIndexState,
+  KeeperStats,
+} from "./indexer.js";
 export type {
   TickAction,
   TickDemo,
