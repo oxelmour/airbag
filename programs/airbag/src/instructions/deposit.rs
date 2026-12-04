@@ -47,6 +47,9 @@ pub fn deposit(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     {
         return Err(ProgramError::IncorrectProgramId);
     }
+    if event_authority.is_writable() {
+        return Err(ProgramError::InvalidAccountData);
+    }
     validate_event_accounts(event_authority, program)?;
     if !vault_account.owned_by(&crate::ID) {
         return Err(ProgramError::InvalidAccountOwner);

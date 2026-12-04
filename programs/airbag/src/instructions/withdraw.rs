@@ -45,6 +45,9 @@ pub fn withdraw(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     if token_program.address() != &TOKEN_PROGRAM_ID || !token_program.executable() {
         return Err(ProgramError::IncorrectProgramId);
     }
+    if event_authority.is_writable() {
+        return Err(ProgramError::InvalidAccountData);
+    }
     validate_event_accounts(event_authority, program)?;
     for account in [vault_account, position_account] {
         if !account.owned_by(&crate::ID) {

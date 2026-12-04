@@ -102,6 +102,29 @@ fn requires_admin_signature_and_writable_accounts() {
 }
 
 #[test]
+fn rejects_nine_decimal_mints() {
+    assert_invalid(
+        |svm, ix| {
+            let key = ix.accounts[3].pubkey;
+            let mut account = svm.get_account(&key).unwrap();
+            account.data[44] = 9;
+            svm.set_account(key, account).unwrap();
+        },
+        InstructionError::InvalidAccountData,
+    );
+}
+
+#[test]
+fn rejects_writable_config_and_mint() {
+    for index in [1, 3] {
+        assert_invalid(
+            |_, ix| ix.accounts[index].is_writable = true,
+            InstructionError::InvalidAccountData,
+        );
+    }
+}
+
+#[test]
 fn validates_config_owner_discriminator_length_and_pda() {
     assert_invalid(
         |svm, ix| {
@@ -278,11 +301,8 @@ fn initializes_vault_and_custody_even_when_their_pdas_are_prefunded() {
 }
 
 #[test]
-fn accepts_any_standard_spl_mint_and_tracks_value_in_the_custody_balance() {
+fn accepts_any_six_decimal_standard_spl_mint_and_tracks_custody_value() {
     let (mut svm, payer, admin, config, mint) = setup();
-    let mut mint_account = svm.get_account(&mint.pubkey()).unwrap();
-    mint_account.data[44] = 9; // No aUSDC address or six-decimal restriction.
-    svm.set_account(mint.pubkey(), mint_account).unwrap();
     let instruction = initialize_vault_instruction(admin.pubkey(), config, mint.pubkey(), 0);
     let result = send_transaction(&mut svm, &payer, &[instruction], &[&admin]);
     assert_eq!(result.transaction_error, None, "{:?}", result.logs);
@@ -403,6 +423,7 @@ fn setup() -> (LiteSVM, Keypair, Keypair, Pubkey, Keypair) {
             AccountMeta::new(payer.pubkey(), true),
             AccountMeta::new(config, false),
             AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
+            AccountMeta::new_readonly(common::program_data_address(), false),
         ],
         data,
     };

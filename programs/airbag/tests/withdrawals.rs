@@ -434,6 +434,10 @@ fn validates_token_account_owners_mints_authorities_lengths_and_state() {
 
 #[test]
 fn validates_cpi_programs_and_event_authority() {
+    assert_invalid(
+        |_, ix| ix.accounts[6].is_writable = true,
+        InstructionError::InvalidAccountData,
+    );
     for index in [5, 7] {
         assert_invalid(
             |_, ix| ix.accounts[index].pubkey = Pubkey::new_unique(),
@@ -699,6 +703,7 @@ impl Fixture {
                     AccountMeta::new(payer.pubkey(), true),
                     AccountMeta::new(config, false),
                     AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
+                    AccountMeta::new_readonly(common::program_data_address(), false),
                 ],
                 data,
             }],

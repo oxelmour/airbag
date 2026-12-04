@@ -40,6 +40,7 @@ pub enum AirbagInstruction {
     #[codama(account(name = "payer", signer, writable))]
     #[codama(account(name = "config", writable))]
     #[codama(account(name = "system_program"))]
+    #[codama(account(name = "program_data"))]
     InitializeConfig {
         admin: Address,
         keeper: Address,
