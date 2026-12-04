@@ -1,0 +1,48 @@
+{
+  "cluster": "localnet",
+  "program": "EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE",
+  "programData": "6u1cfkMzYD6n2F65YHG4XWSQv6jwa9zgaQKiqUTF7P1N",
+  "config": "79VKugWAG82jYktiHL54fcJrWqCd5mpTA2HzYjR8eXcW",
+  "eventAuthority": "4xbNvKCWVQGvR3ssA8GDuA8hZkofbbh5qmcgaNYKmJQi",
+  "assets": [
+    {
+      "assetId": 0,
+      "symbol": "SOL",
+      "asset": "CZY21ZLYn3Ait6WrNRUwUtXb2v3KKu2iZUV8UJcpydxE",
+      "tape": "Ft4JHUUroWTBpBu99tyweaBZDV4yixGBXUGZQencgRTG"
+    },
+    {
+      "assetId": 1,
+      "symbol": "BTC",
+      "asset": "HnP1EmAwyGPbAQwwVcNE5yA653ktFgcSJv2mTKYABHfe",
+      "tape": "BDUaoCnTKcUeULvScshnCeWXU7cX5qsWbc7c46CkBDoq"
+    },
+    {
+      "assetId": 2,
+      "symbol": "ETH",
+      "asset": "6agJs54HogW5kXC3Geg33B231woyUJe9v68s5wDqfvtr",
+      "tape": "AucS4gLSypZmm7fKbKg1s5aUYj1FP6dSDDZ8ijrSCgsH"
+    },
+    {
+      "assetId": 3,
+      "symbol": "DEMO-SOL",
+      "asset": "3T1k5v4F3zu9UhwGEd3YjBAR18ZgnwMadEiZpfPjvY92",
+      "tape": "4ebepRrRKHomfqqn7wqWEafRwtgDNd5e4hNvVVrZfW48"
+    }
+  ],
+  "vaults": [
+    {
+      "vaultId": 0,
+      "vault": "BLyhdHR59a8pe2jrqsn9aWgS9k4pukvzB94AwrA8eKuV",
+      "tokenAccount": "3Hg7bFvUc5tBDhPtNSPM1kBp88S9V5kLZbVF4fM7hgF3"
+    },
+    {
+      "vaultId": 1,
+      "vault": "ANaBDgwY29absL4PkzygNS2RzzCn5tm9CQ8nigEPY72J",
+      "tokenAccount": "2tdTmaC8vxAKK7gWpdsECUivMQuCsUzo2fnNSdEs6Kbu"
+    }
+  ],
+  "mint": "9MTrmAzvwjteBrPriw2xRGtoJmb1XhCzqaA8jdnNpNZR",
+  "keeper": "5wdCiWYoqVD8wab8gpE1HNBGN2iiv3u65QjhyfJH58nK",
+  "demoAuthority": "9h8fw9qzd246LiYHrJohJcFe3yyMihdTBjT4mRQyurhJ"
+}

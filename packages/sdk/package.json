@@ -22,10 +22,13 @@
     "@codama/renderers-js": "2.9.1",
     "@types/node": "24.19.4",
     "codama": "1.11.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
   },
   "dependencies": {
+    "@solana-program/system": "^0.16.0",
+    "@solana-program/token": "^0.18.0",
     "@solana/kit": "8.5.0",
     "zod": "^3.25.0"
   }
