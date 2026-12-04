@@ -113,6 +113,9 @@ export async function handleFaucet(options: {
     return jsonResponse(await options.transfer(body.wallet), 200);
   } catch (error) {
     const outcome = error instanceof FaucetTransferError ? error.outcome : "uncertain";
+    if (outcome === "confirmed-failure") {
+      return jsonResponse({ error: "Faucet claim failed; wait before retrying." }, 502);
+    }
     if (outcome === "uncertain") {
       if (error instanceof FaucetTransferError && error.signature) {
         options.logUncertain?.(error.signature);
