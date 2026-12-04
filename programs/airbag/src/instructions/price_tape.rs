@@ -204,15 +204,21 @@ pub fn observe(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
         if tape.asset_id != asset.asset_id {
             return Err(ProgramError::InvalidAccountData);
         }
-        let pyth = parse_pyth_price(&asset.pyth_owner, &pyth_account.try_borrow()?, &asset)?;
+        let pyth = match parse_pyth_price(&asset.pyth_owner, &pyth_account.try_borrow()?, &asset) {
+            Ok(price) => Some(price),
+            Err(error) if error == AirbagError::OracleConfidenceTooWide.into() => None,
+            Err(error) => return Err(error),
+        };
         let chainlink = parse_chainlink_price(
             &asset.chainlink_owner,
             &chainlink_account.try_borrow()?,
             &asset,
         )?;
         let mut tape_data = tape_account.try_borrow_mut()?;
-        if append_if_new(&mut tape, &mut tape_data, pyth)? {
-            appended = true;
+        if let Some(pyth) = pyth {
+            if append_if_new(&mut tape, &mut tape_data, pyth)? {
+                appended = true;
+            }
         }
         if append_if_new(&mut tape, &mut tape_data, chainlink)? {
             appended = true;

@@ -10,6 +10,8 @@ const FULL_PRICE_UPDATE_LEN: usize = 133;
 const CHAINLINK_TRANSMISSIONS_DISCRIMINATOR: [u8; 8] =
     [0x60, 0xb3, 0x45, 0x42, 0x80, 0x81, 0x49, 0x75];
 const CHAINLINK_TRANSMISSIONS_LEN: usize = 248;
+// Owner-approved confidence ceiling: raw confidence and price share an exponent.
+const MAX_PYTH_CONFIDENCE_BPS: u128 = 200;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PriceSource {
@@ -68,8 +70,19 @@ pub fn parse_pyth_price(
     let price = i64::from_le_bytes(read_array(data, 73)?);
     let exponent = i32::from_le_bytes(read_array(data, 89)?);
     let publish_ts = i64::from_le_bytes(read_array(data, 93)?);
+    let value = normalize_pyth_price(price, exponent)?;
+    let confidence = u64::from_le_bytes(read_array(data, 81)?);
+    let confidence_bps = u128::from(confidence)
+        .checked_mul(10_000)
+        .ok_or(AirbagError::OraclePriceOverflow)?;
+    let ceiling = u128::from(price.unsigned_abs())
+        .checked_mul(MAX_PYTH_CONFIDENCE_BPS)
+        .ok_or(AirbagError::OraclePriceOverflow)?;
+    if confidence_bps > ceiling {
+        return Err(AirbagError::OracleConfidenceTooWide.into());
+    }
     Ok(Price {
-        value: normalize_pyth_price(price, exponent)?,
+        value,
         publish_ts,
         source: PriceSource::Pyth,
     })
@@ -93,9 +106,9 @@ pub fn parse_chainlink_price(
         return Err(AirbagError::TruncatedOracleData.into());
     }
 
-    // Transmissions layout: decimals@138, timestamp i64@208, answer i128@216.
+    // Transmissions layout: decimals@138, timestamp u32@208, padding@212, answer i128@216.
     let decimals = *data.get(138).ok_or(AirbagError::TruncatedOracleData)?;
-    let publish_ts = i64::from_le_bytes(read_array(data, 208)?);
+    let publish_ts = i64::from(u32::from_le_bytes(read_array(data, 208)?));
     let answer = i128::from_le_bytes(read_array(data, 216)?);
 
     Ok(Price {

@@ -130,6 +130,27 @@ fn pyth_fixtures_parse_to_their_reference_prices_and_publish_times() {
 }
 
 #[test]
+fn confidence_rejects_only_values_above_two_percent_without_overflow() {
+    for (price, confidence, accepted) in [
+        (100i64, 2u64, true),
+        (100, 3, false),
+        (i64::MAX, 0, true),
+        (i64::MAX, u64::MAX, false),
+    ] {
+        let mut fixture = fixture(include_str!("fixtures/pyth-sol.json"));
+        fixture.data[73..81].copy_from_slice(&price.to_le_bytes());
+        fixture.data[81..89].copy_from_slice(&confidence.to_le_bytes());
+        fixture.data[89..93].copy_from_slice(&(-8i32).to_le_bytes());
+        let result = parse_pyth_price(&fixture.asset.pyth_owner, &fixture.data, &fixture.asset);
+        if accepted {
+            assert_eq!(result.unwrap().value, u64::try_from(price).unwrap());
+        } else {
+            assert_eq!(result, Err(AirbagError::OracleConfidenceTooWide.into()));
+        }
+    }
+}
+
+#[test]
 fn normalizes_prices_to_usd_times_1e8_with_checked_integer_math() {
     for (raw, exponent, expected) in [
         (123_456_789_i64, -6_i32, 12_345_678_900_u64),
@@ -143,6 +164,7 @@ fn normalizes_prices_to_usd_times_1e8_with_checked_integer_math() {
     ] {
         let mut fixture = fixture(include_str!("fixtures/pyth-sol.json"));
         fixture.data[73..81].copy_from_slice(&raw.to_le_bytes());
+        fixture.data[81..89].copy_from_slice(&u64::try_from(raw / 100).unwrap().to_le_bytes());
         fixture.data[89..93].copy_from_slice(&exponent.to_le_bytes());
         fixture.expected.value = expected;
         assert_eq!(

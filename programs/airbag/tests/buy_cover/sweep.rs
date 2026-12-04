@@ -493,17 +493,16 @@ fn observe_checks_tape_and_both_oracle_owners_discriminators_feed_identity_and_t
     let original = mutate_account(&mut f, pyth, |a| a.data[41] ^= 1);
     expect_failure(&mut f, valid.clone(), InstructionError::Custom(9));
     f.svm.set_account(pyth, original).unwrap();
-    for (address, offset) in [(f.pyth, 93), (f.chainlink, 208)] {
-        let original = mutate_account(&mut f, address, |a| {
-            a.data[offset..offset + 8].copy_from_slice(&i64::MAX.to_le_bytes())
-        });
-        expect_failure(
-            &mut f,
-            valid.clone(),
-            InstructionError::InvalidInstructionData,
-        );
-        f.svm.set_account(address, original).unwrap();
-    }
+    let pyth = f.pyth;
+    let original = mutate_account(&mut f, pyth, |a| {
+        a.data[93..101].copy_from_slice(&i64::MAX.to_le_bytes())
+    });
+    expect_failure(
+        &mut f,
+        valid.clone(),
+        InstructionError::InvalidInstructionData,
+    );
+    f.svm.set_account(pyth, original).unwrap();
     let tape = f.tape;
     let original = mutate_account(&mut f, tape, |a| a.data[1] = 1);
     expect_failure(&mut f, valid.clone(), InstructionError::InvalidAccountData);
@@ -513,6 +512,87 @@ fn observe_checks_tape_and_both_oracle_owners_discriminators_feed_identity_and_t
 
 fn valid_buy(f: &Fixture) -> Instruction {
     f.buy_instruction(42, 0, 14_250_000_000, 900, 1_000_000, u64::MAX)
+}
+
+#[test]
+fn buy_rejects_pyth_confidence_above_two_percent_and_accepts_the_boundary() {
+    for (confidence, accepted) in [(300_000_000, true), (300_000_001, false), (u64::MAX, false)] {
+        let mut f = Fixture::new();
+        let pyth = f.pyth;
+        mutate_account(&mut f, pyth, |a| {
+            a.data[73..81].copy_from_slice(&15_000_000_000i64.to_le_bytes());
+            a.data[81..89].copy_from_slice(&confidence.to_le_bytes());
+            a.data[89..93].copy_from_slice(&(-8i32).to_le_bytes());
+            a.data[93..101].copy_from_slice(&TEST_TS.to_le_bytes());
+        });
+        let chainlink = f.chainlink;
+        mutate_account(&mut f, chainlink, |a| {
+            a.data[208..212].copy_from_slice(&0u32.to_le_bytes())
+        });
+        let ix = valid_buy(&f);
+        if accepted {
+            succeeds(&mut f, ix);
+        } else {
+            expect_failure(&mut f, ix, InstructionError::Custom(25));
+            mutate_account(&mut f, chainlink, |a| {
+                a.data[208..212].copy_from_slice(&u32::try_from(TEST_TS).unwrap().to_le_bytes())
+            });
+            let fallback = valid_buy(&f);
+            succeeds(&mut f, fallback);
+        }
+    }
+}
+
+#[test]
+fn observe_skips_wide_pyth_confidence_keeps_chainlink_and_accepts_two_percent() {
+    let mut f = Fixture::new();
+    initialize_full_tape(&mut f);
+    let pyth = f.pyth;
+    mutate_account(&mut f, pyth, |a| {
+        a.data[73..81].copy_from_slice(&15_000_000_000i64.to_le_bytes());
+        a.data[81..89].copy_from_slice(&300_000_001u64.to_le_bytes());
+        a.data[89..93].copy_from_slice(&(-8i32).to_le_bytes());
+        a.data[93..101].copy_from_slice(&TEST_TS.to_le_bytes());
+    });
+    let ix = observe_instruction(&f);
+    succeeds(&mut f, ix.clone());
+    let tape = f.svm.get_account(&f.tape).unwrap();
+    assert_eq!(u16::from_le_bytes(tape.data[4..6].try_into().unwrap()), 1);
+    assert_eq!(u32::from_le_bytes(tape.data[6..10].try_into().unwrap()), 0);
+    assert_eq!(tape.data[30], 1, "only Chainlink appended");
+    expect_failure(&mut f, ix.clone(), InstructionError::Custom(15));
+    mutate_account(&mut f, pyth, |a| {
+        a.data[81..89].copy_from_slice(&300_000_000u64.to_le_bytes())
+    });
+    succeeds(&mut f, ix);
+    let tape = f.svm.get_account(&f.tape).unwrap();
+    assert_eq!(u16::from_le_bytes(tape.data[4..6].try_into().unwrap()), 2);
+    assert_eq!(
+        u32::from_le_bytes(tape.data[6..10].try_into().unwrap()),
+        u32::try_from(TEST_TS).unwrap()
+    );
+}
+
+#[test]
+fn observe_ignores_chainlink_timestamp_padding() {
+    let mut f = Fixture::new();
+    initialize_full_tape(&mut f);
+    let chainlink = f.chainlink;
+    mutate_account(&mut f, chainlink, |a| {
+        a.data[208..212].copy_from_slice(&u32::MAX.to_le_bytes());
+        a.data[212..216].fill(255);
+    });
+    let ix = observe_instruction(&f);
+    succeeds(&mut f, ix);
+    let tape = f.svm.get_account(&f.tape).unwrap();
+    assert_eq!(
+        u32::from_le_bytes(tape.data[10..14].try_into().unwrap()),
+        u32::MAX
+    );
+    assert_eq!(
+        u32::from_le_bytes(tape.data[42..46].try_into().unwrap()),
+        u32::MAX
+    );
 }
 
 #[test]

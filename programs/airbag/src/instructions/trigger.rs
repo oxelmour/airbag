@@ -165,6 +165,7 @@ pub fn trigger(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
 
 pub(super) fn find_touch(data: &[u8], cover: &Cover) -> Result<PriceTapeEntry, ProgramError> {
     let tape = PriceTape::read_from(data)?;
+    let now = Clock::get()?.unix_timestamp;
     if tape.asset_id != cover.asset_id {
         return Err(ProgramError::InvalidAccountData);
     }
@@ -181,7 +182,8 @@ pub(super) fn find_touch(data: &[u8], cover: &Cover) -> Result<PriceTapeEntry, P
                 .try_into()
                 .map_err(|_| ProgramError::InvalidAccountData)?,
         );
-        if i64::from(ts) < cover.start_ts || i64::from(ts) > cover.expiry_ts {
+        if i64::from(ts) < cover.start_ts || i64::from(ts) > cover.expiry_ts || i64::from(ts) > now
+        {
             continue;
         }
         let price = u64::from_le_bytes(

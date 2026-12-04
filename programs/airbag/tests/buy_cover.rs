@@ -773,6 +773,50 @@ fn buy_trigger_cover(fixture: &mut Fixture, side: u8) {
 }
 
 #[test]
+fn future_observed_touch_waits_for_onchain_clock_before_paying() {
+    use solana_sdk::instruction::InstructionError;
+    for (side, source) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        let mut f = Fixture::new();
+        buy_trigger_cover(&mut f, side);
+        sweep::initialize_full_tape(&mut f);
+        let touch_ts = TEST_TS + 150;
+        let price = if side == 0 {
+            14_000_000_000i64
+        } else {
+            16_000_000_000i64
+        };
+        if source == 0 {
+            let mut account = f.svm.get_account(&f.pyth).unwrap();
+            account.data[73..81].copy_from_slice(&price.to_le_bytes());
+            account.data[81..89].copy_from_slice(&0u64.to_le_bytes());
+            account.data[89..93].copy_from_slice(&(-8i32).to_le_bytes());
+            account.data[93..101].copy_from_slice(&touch_ts.to_le_bytes());
+            f.svm.set_account(f.pyth, account).unwrap();
+        } else {
+            let mut account = f.svm.get_account(&f.chainlink).unwrap();
+            account.data[138] = 8;
+            account.data[208..212].copy_from_slice(&u32::try_from(touch_ts).unwrap().to_le_bytes());
+            account.data[216..232].copy_from_slice(&i128::from(price).to_le_bytes());
+            f.svm.set_account(f.chainlink, account).unwrap();
+        }
+        set_clock_timestamp(&mut f.svm, touch_ts - 1);
+        let observe = sweep::observe_instruction(&f);
+        sweep::succeeds(&mut f, observe);
+        let trigger = trigger_instruction(&f, 42);
+        assert_trigger_failure(&mut f, trigger.clone(), InstructionError::Custom(32));
+        set_clock_timestamp(&mut f.svm, touch_ts);
+        let before = read_token_balance(&f.svm, &f.buyer_token);
+        let result = send_transaction(&mut f.svm, &f.payer, &[trigger], &[]);
+        assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+        assert_eq!(
+            read_token_balance(&f.svm, &f.buyer_token),
+            before + 100_000_000
+        );
+        assert!(f.svm.get_account(&f.cover_address(42)).is_none());
+    }
+}
+
+#[test]
 fn anyone_triggers_a_touch_pays_owner_closes_cover_and_returns_rent() {
     let mut fixture = Fixture::new();
     buy_trigger_cover(&mut fixture, 0);

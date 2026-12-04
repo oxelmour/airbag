@@ -54,6 +54,7 @@ export const AIRBAG_ERROR__TOUCH_EXISTS = 0x23; // 35
 export const AIRBAG_ERROR__UNAUTHORIZED_DEMO_AUTHORITY = 0x24; // 36
 export const AIRBAG_ERROR__NOT_DEMO_ASSET = 0x25; // 37
 export const AIRBAG_ERROR__DEMO_WICK_ALREADY_SIMULATED = 0x26; // 38
+export const AIRBAG_ERROR__ORACLE_CONFIDENCE_TOO_WIDE = 0x27; // 39
 
 export type AirbagError =
   | typeof AIRBAG_ERROR__ASSET_VAULT_MISMATCH
@@ -75,6 +76,7 @@ export type AirbagError =
   | typeof AIRBAG_ERROR__NOT_EXPIRED
   | typeof AIRBAG_ERROR__NOTHING_NEW
   | typeof AIRBAG_ERROR__NO_TOUCH
+  | typeof AIRBAG_ERROR__ORACLE_CONFIDENCE_TOO_WIDE
   | typeof AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED
   | typeof AIRBAG_ERROR__ORACLE_PRICE_OVERFLOW
   | typeof AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS
@@ -118,6 +120,7 @@ if (process.env["NODE_ENV"] !== "production") {
     [AIRBAG_ERROR__NOT_EXPIRED]: `Cover has not expired yet`,
     [AIRBAG_ERROR__NOTHING_NEW]: `No newer oracle prices were appended`,
     [AIRBAG_ERROR__NO_TOUCH]: `No recorded price touched the limit during the active window`,
+    [AIRBAG_ERROR__ORACLE_CONFIDENCE_TOO_WIDE]: `Pyth confidence exceeds two percent of price`,
     [AIRBAG_ERROR__ORACLE_NOT_FULLY_VERIFIED]: `Oracle update is not fully verified`,
     [AIRBAG_ERROR__ORACLE_PRICE_OVERFLOW]: `Oracle price overflows USD x 1e8`,
     [AIRBAG_ERROR__PARAM_OUT_OF_BOUNDS]: `Parameter is outside its allowed bounds`,
