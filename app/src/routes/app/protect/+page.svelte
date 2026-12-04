@@ -137,6 +137,15 @@
     );
   }
 
+  function canSelectPosition(imported: Position) {
+    return (
+      imported.covered &&
+      ["SOL", "BTC", "ETH"].includes(imported.asset) &&
+      imported.liqPrice > 0 &&
+      Number.isFinite(defaultLimit(imported.liqPrice, imported.side))
+    );
+  }
+
   async function importWallet(event: SubmitEvent) {
     event.preventDefault();
     importError = "";
@@ -175,7 +184,7 @@
   }
 
   function selectPosition(imported: Position) {
-    if (!imported.covered || !["SOL", "BTC", "ETH"].includes(imported.asset)) return;
+    if (!canSelectPosition(imported)) return;
     changeAsset(imported.asset);
     selectedPosition = imported;
     side = imported.side;
@@ -289,7 +298,7 @@
                           {imported.marginMode} margin · {imported.liqPriceSource}
                         </p>
                       </div>
-                      {#if imported.covered}
+                      {#if canSelectPosition(imported)}
                         <Button
                           variant="outline"
                           onclick={() => selectPosition(imported)}
@@ -297,7 +306,9 @@
                           {selectedPosition === imported ? "Selected" : "Use position"}
                         </Button>
                       {:else}
-                        <Tag variant="light">Coverage soon</Tag>
+                        <Tag variant="light">
+                          {imported.covered ? "Liquidation unavailable" : "Coverage soon"}
+                        </Tag>
                       {/if}
                     </div>
                     <div class="mt-4 grid grid-cols-2 gap-x-4">
@@ -356,13 +367,15 @@
               Margin · {selectedPosition ? "USD" : "aUSDC"}
             </label>
             <Input id="margin" type="number" min="0.01" step="0.01" bind:value={margin} aria-invalid={!margin || margin <= 0} />
-            {#if selectedPosition?.margin === null}
+            {#if selectedPosition && (selectedPosition.margin === null || selectedPosition.margin <= 0)}
               <p class="text-xs text-muted" role="status">
                 {#if margin && margin > 0}
-                  Using the margin you entered for this Phoenix cross-margin position.
-                {:else}
+                  Using the margin you entered for this position.
+                {:else if selectedPosition.venue === "phoenix" && selectedPosition.marginMode === "cross"}
                   Phoenix cross-margin is shared across positions. Enter the margin to quote this
                   cover.
+                {:else}
+                  Margin was unavailable from this venue. Enter the margin to quote this cover.
                 {/if}
               </p>
             {/if}
