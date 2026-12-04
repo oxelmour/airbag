@@ -25,7 +25,7 @@ export async function findAssetPda(
 ): Promise<ProgramDerivedAddress> {
   const {
     programAddress:
-      programAddressInput = "DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB" as Address<"DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB">,
+      programAddressInput = "EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE" as Address<"EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE">,
   } = config;
   const programAddress =
     typeof programAddressInput === "string" ? programAddressInput : programAddressInput.address;

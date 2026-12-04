@@ -8,6 +8,6 @@ describe("placeholder", () => {
   });
 
   it("exports the program address generated from the Rust IDL", () => {
-    expect(AIRBAG_PROGRAM_ADDRESS).toBe("DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB");
+    expect(AIRBAG_PROGRAM_ADDRESS).toBe("EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE");
   });
 });
