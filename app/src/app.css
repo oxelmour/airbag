@@ -31,6 +31,10 @@
   --color-danger: #d92d20;
   --color-on-danger: #ffffff;
   --color-nav: #ffffff;
+  --popover: var(--color-surface);
+  --popover-foreground: var(--color-text);
+  --accent: var(--color-gold);
+  --accent-foreground: var(--color-on-gold);
   --illustration-plate: var(--color-surface);
   --illustration-hi: #232327;
   --illustration-edge: #86867f;
@@ -55,6 +59,10 @@
   --color-danger: #f87171;
   --color-on-danger: #111110;
   --color-nav: #0b0b0a;
+  --popover: var(--color-surface);
+  --popover-foreground: var(--color-text);
+  --accent: var(--color-gold);
+  --accent-foreground: var(--color-on-gold);
   --illustration-hi: #e3e6df;
   --illustration-edge: #a2ae9d;
   --illustration-mid: #747a70;
@@ -78,6 +86,10 @@
   --color-danger: var(--color-danger);
   --color-on-danger: var(--color-on-danger);
   --color-nav: var(--color-nav);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
 
   --font-sans: "Geist Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", monospace;
