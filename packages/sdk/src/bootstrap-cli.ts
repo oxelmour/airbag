@@ -22,7 +22,11 @@ import {
   type Instruction,
   type KeyPairSigner,
 } from "@solana/kit";
-import { getCreateAccountInstruction, SYSTEM_PROGRAM_ADDRESS } from "@solana-program/system";
+import {
+  getCreateAccountInstruction,
+  getTransferSolInstruction,
+  SYSTEM_PROGRAM_ADDRESS,
+} from "@solana-program/system";
 import {
   TOKEN_PROGRAM_ADDRESS,
   getInitializeMint2Instruction,
@@ -48,6 +52,10 @@ import {
 } from "./generated/client/index.js";
 import {
   deriveBootstrapAddresses,
+  FAUCET_FLOAT_AMOUNT,
+  FAUCET_LOCAL_SOL_TARGET,
+  faucetFloatNeeded,
+  faucetLocalSolNeeded,
   seedDepositNeeded,
   tapeGrowthRemaining,
   validateCluster,
@@ -83,6 +91,26 @@ async function main() {
   const admin = await loadSigner(keyPath("DEPLOYER_KEYPAIR_PATH", "id.json"));
   const keeper = await loadSigner(keyPath("AIRBAG_KEEPER_KEYPAIR_PATH", "airbag-keeper.json"));
   const demo = await loadSigner(keyPath("AIRBAG_DEMO_KEYPAIR_PATH", "airbag-demo.json"));
+  const faucetPath = keyPath("FAUCET_KEYPAIR_PATH", "airbag-faucet.json");
+  stage = "faucet keypair";
+  try {
+    await readFile(faucetPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    const generated = await generateKeyPairSigner(true);
+    const privateBytes = new Uint8Array(
+      await crypto.subtle.exportKey("pkcs8", generated.keyPair.privateKey)
+    ).slice(-32);
+    const bytes = [...privateBytes, ...getAddressEncoder().encode(generated.address)];
+    await mkdir(dirname(faucetPath), { recursive: true });
+    try {
+      await writeFile(faucetPath, JSON.stringify(bytes), { flag: "wx", mode: 0o600 });
+    } catch (writeError) {
+      if ((writeError as NodeJS.ErrnoException).code !== "EEXIST") throw writeError;
+    }
+  }
+  const faucet = await loadSigner(faucetPath);
+  if (faucet.address === admin.address) throw new Error("Faucet key must be separate from admin");
   const before = (await rpc.getBalance(admin.address).send()).value;
   const addresses = await deriveBootstrapAddresses();
   const account = async (key: Address, owner: Address) => {
@@ -176,6 +204,50 @@ async function main() {
     decodedMint.mintAuthority.value !== admin.address
   )
     throw new Error("Mint configuration mismatch");
+  const [faucetTokenAccount] = await findAssociatedTokenPda({
+    owner: faucet.address,
+    mint: mint.address,
+    tokenProgram: TOKEN_PROGRAM_ADDRESS,
+  });
+  stage = "faucet token float";
+  const existingFaucetTokenAccount = await account(faucetTokenAccount, TOKEN_PROGRAM_ADDRESS);
+  const faucetBalance = existingFaucetTokenAccount
+    ? BigInt((await rpc.getTokenAccountBalance(faucetTokenAccount).send()).value.amount)
+    : 0n;
+  const faucetFloat = faucetFloatNeeded(faucetBalance);
+  if (!existingFaucetTokenAccount || faucetFloat > 0n) {
+    await send("Fund faucet aUSDC float", [
+      getCreateAssociatedTokenIdempotentInstruction({
+        payer: admin,
+        ata: faucetTokenAccount,
+        owner: faucet.address,
+        mint: mint.address,
+      }),
+      ...(faucetFloat > 0n
+        ? [
+            getMintToInstruction({
+              mint: mint.address,
+              token: faucetTokenAccount,
+              mintAuthority: admin,
+              amount: faucetFloat,
+            }),
+          ]
+        : []),
+    ]);
+  }
+  if (cluster === "localnet") {
+    stage = "local faucet SOL float";
+    const currentBalance = (await rpc.getBalance(faucet.address).send()).value;
+    const solFloat = faucetLocalSolNeeded(cluster, currentBalance);
+    if (solFloat > 0n)
+      await send("Fund faucet local SOL", [
+        getTransferSolInstruction({
+          source: admin,
+          destination: faucet.address,
+          amount: solFloat,
+        }),
+      ]);
+  }
   stage = "config";
   if (!(await account(addresses.config, addresses.program)))
     await send("Initialize config", [
@@ -357,6 +429,7 @@ async function main() {
     mint: mint.address,
     keeper: keeper.address,
     demoAuthority: demo.address,
+    faucet: faucet.address,
   };
   const output = resolve(root, "deployments", `${cluster}.json`);
   const contents = `${JSON.stringify(manifest, null, 2)}\n`;
@@ -384,6 +457,13 @@ async function main() {
             return { symbol: a.symbol, bytes: data.length, ...getPriceTapeDecoder().decode(data) };
           })
         ),
+        faucet: {
+          address: faucet.address,
+          tokenBalance: (await rpc.getTokenAccountBalance(faucetTokenAccount).send()).value.amount,
+          solBalance: (await rpc.getBalance(faucet.address).send()).value.toString(),
+          targetTokenBalance: FAUCET_FLOAT_AMOUNT.toString(),
+          localSolTarget: FAUCET_LOCAL_SOL_TARGET.toString(),
+        },
       },
       (_, value) => (typeof value === "bigint" ? value.toString() : value),
       2
