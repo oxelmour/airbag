@@ -26,7 +26,7 @@ function getRateLimiter(): RpcRateLimiter | null {
 export const POST: RequestHandler = async ({ request, getClientAddress }) => {
   return handleRpcProxy({
     request,
-    rpcUrl: env.SOLANA_RPC_URL,
+    rpcUrl: env.SOLANA_RPC_URL ?? (dev ? "http://127.0.0.1:8899" : undefined),
     clientIp: getClientAddress(),
     rateLimiter: getRateLimiter(),
     development: dev,
