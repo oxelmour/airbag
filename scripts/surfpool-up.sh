@@ -11,6 +11,17 @@ demo_keypair="${AIRBAG_DEMO_KEYPAIR_PATH:-${HOME}/.config/solana/airbag-demo.jso
 
 if [[ "${1:-start}" == stop ]]; then
   NO_DNA=1 surfpool stop --host 127.0.0.1 --port 8899
+  for _ in {1..10}; do
+    if ! pgrep -f '^surfpool start .*--port 8899 .*--daemon$' >/dev/null; then break; fi
+    sleep 1
+  done
+  if pgrep -f '^surfpool start .*--port 8899 .*--daemon$' >/dev/null; then
+    pkill -TERM -f '^surfpool start .*--port 8899 .*--daemon$'
+    sleep 1
+    if pgrep -f '^surfpool start .*--port 8899 .*--daemon$' >/dev/null; then
+      pkill -KILL -f '^surfpool start .*--port 8899 .*--daemon$'
+    fi
+  fi
   printf 'Surfpool stopped.\n'
   exit 0
 fi
@@ -52,6 +63,12 @@ if curl --silent --max-time 2 "$rpc_url" >/dev/null; then
   exit 1
 fi
 
+# A stopped RPC can leave its daemon alive; require cleanup before restart.
+if pgrep -f '^surfpool start .*--port 8899 .*--daemon$' >/dev/null; then
+  printf 'Surfpool daemon still exists; run scripts/surfpool-up.sh stop before starting.\n' >&2
+  exit 1
+fi
+
 start_args=(start --ci --host 127.0.0.1 --port 8899 --airdrop-amount 0)
 if [[ -n "${SOLANA_RPC_URL:-}" ]]; then
   start_args+=(--rpc-url "$SOLANA_RPC_URL")
@@ -72,6 +89,22 @@ if [[ "$ready" != true ]]; then
   printf 'Surfpool did not become healthy at %s.\n' "$rpc_url" >&2
   exit 1
 fi
+
+# Refresh forked oracle accounts on access instead of retaining the initial clone.
+for oracle in \
+  7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE \
+  APgzQGGdv2qCgBkX6aHVkrGePtBVDDg68GiqaM7rmtf5 \
+  7odryi4WfoMFHtv2eubdMgP1pqQMmdiXSK1N2tqZ2nRH \
+  99B2bTijsU6f1GCT73HmdR7HCFFjGMBcPZY6jZ96ynrR \
+  6PxBx93S8x3tno1TsFZwT5VqP8drrRCbCXygEXYNkFJe \
+  669U43LNHx7LsVj95uYksnhXUfWKDsdzVqev3V4Jpw3P; do
+  response=$(rpc_call \
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"surfnet_streamAccount\",\"params\":[\"$oracle\"]}")
+  if [[ "$response" == *\"error\"* ]]; then
+    printf 'Oracle streaming registration failed.\n' >&2
+    exit 1
+  fi
+done
 
 # The program keypair's address must remain unallocated until deployment.
 for keypair_path in "$authority_keypair" "$keeper_keypair" "$demo_keypair"; do

@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { createKeyPairSignerFromBytes } from "@solana/kit";
+import { VolatilityStore } from "./volatility-store.js";
 import { deploymentFor, runTick, type FeedHealth } from "./loop.js";
 
 export interface Env {
@@ -8,11 +9,23 @@ export interface Env {
   KEEPER_SECRET_KEY: string;
   START_SECRET: string;
   CLUSTER?: string;
+  LOCAL_VOLATILITY_INTERVAL_SECONDS?: string;
 }
 
 export class KeeperLoop extends DurableObject<Env> {
+  private volatility: VolatilityStore;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    const interval = env.LOCAL_VOLATILITY_INTERVAL_SECONDS;
+    if (
+      interval &&
+      (!Number.isInteger(Number(interval)) ||
+        Number(interval) < 1 ||
+        (env.CLUSTER && env.CLUSTER !== "localnet") ||
+        !["127.0.0.1", "localhost", "[::1]"].includes(new URL(env.SOLANA_RPC_URL).hostname))
+    )
+      throw new Error("Invalid local volatility interval");
+    this.volatility = new VolatilityStore(ctx.storage.sql, interval ? Number(interval) : 3600);
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS nonces (cover TEXT PRIMARY KEY, nonce TEXT NOT NULL)"
     );
@@ -35,6 +48,7 @@ export class KeeperLoop extends DurableObject<Env> {
       : 0;
     return {
       lastTickTime: (await this.ctx.storage.get<number>("lastTickTime")) ?? null,
+      volatility: this.volatility.health(),
       feeds: (snapshot?.feeds ?? []).map((feed) => ({
         ...feed,
         ageSeconds:
@@ -73,7 +87,8 @@ export class KeeperLoop extends DurableObject<Env> {
         },
         (feeds, chainTime) => {
           snapshot = { feeds, chainTime, readTime: Date.now() };
-        }
+        },
+        this.volatility
       );
       if (snapshot) await this.ctx.storage.put("health", snapshot);
     } catch {
