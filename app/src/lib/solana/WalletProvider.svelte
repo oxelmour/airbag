@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { env } from "$env/dynamic/public";
   import { onMount } from "svelte";
   import { address, createClient, createSolanaRpc, type TransactionSigner } from "@solana/kit";
   import { walletSigner } from "@solana/kit-plugin-wallet";
@@ -6,13 +7,18 @@
   import type { Snippet } from "svelte";
   import { formatBaseUnits, parseUsdcBalance } from "$lib/solana/balances";
   import { loadOrCreateBurner, toBase58SecretKey } from "$lib/solana/burner";
+  import {
+    createTurnstileWidget,
+    loadTurnstile,
+    resolveTurnstileSiteKey,
+  } from "$lib/solana/turnstile";
   import { setWalletContext, type WalletView } from "$lib/solana/wallet-context";
 
   type Props = { children: Snippet };
   type WalletClient = ReturnType<typeof createWalletClient>;
 
   const CLAIMED_STORAGE_KEY = "airbag:faucet-claimed-wallet";
-  const DEV_TURNSTILE_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
+  const TURNSTILE_CONTAINER = "#airbag-turnstile";
   const rpc = createSolanaRpc("/api/rpc");
   let walletView = $state<WalletView>({
     address: null,
@@ -37,6 +43,7 @@
   let balanceRequest = 0;
   let balanceInterval: number | undefined;
   let unsubscribe: (() => void) | undefined;
+  let turnstileWidget: ReturnType<typeof createTurnstileWidget> | undefined;
 
   let { children }: Props = $props();
 
@@ -108,12 +115,13 @@
     walletView.faucetStatus = "claiming";
     walletView.faucetError = "";
     try {
+      const turnstileToken = await getTurnstileToken();
       const response = await fetch("/api/faucet", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           wallet: walletAddress,
-          turnstileToken: import.meta.env.DEV ? DEV_TURNSTILE_TOKEN : "",
+          turnstileToken,
         }),
       });
       let result: unknown;
@@ -183,6 +191,16 @@
     }
   }
 
+  async function getTurnstileToken() {
+    const siteKey = resolveTurnstileSiteKey(
+      import.meta.env.DEV,
+      env.PUBLIC_TURNSTILE_SITE_KEY
+    );
+    const api = await loadTurnstile();
+    turnstileWidget ??= createTurnstileWidget(api, TURNSTILE_CONTAINER, siteKey);
+    return turnstileWidget.getToken();
+  }
+
   function exportBurnerKey() {
     if (!burnerSecretKey) throw new Error("Burner key is not ready");
     return toBase58SecretKey(burnerSecretKey);
@@ -250,8 +268,10 @@
       document.removeEventListener("visibilitychange", onVisibilityChange);
       if (balanceInterval !== undefined) window.clearInterval(balanceInterval);
       unsubscribe?.();
+      turnstileWidget?.dispose();
     };
   });
 </script>
 
+<div id="airbag-turnstile" class="fixed bottom-4 right-4"></div>
 {@render children()}
