@@ -43,30 +43,26 @@ surfpool_healthy() {
     grep -Eq '"result"[[:space:]]*:[[:space:]]*"ok"'
 }
 
-surfpool_running() {
-  surfpool_healthy &&
-    rpc_call '{"jsonrpc":"2.0","id":1,"method":"surfnet_getSurfnetInfo","params":[]}' |
-    grep -Eq '"result"[[:space:]]*:'
-}
-
-if ! surfpool_running; then
-  if curl --silent --max-time 2 "$rpc_url" >/dev/null; then
-    printf 'RPC port 8899 is occupied by a server that is not Surfpool.\n' >&2
-    exit 1
-  fi
-
-  start_args=(start --ci --host 127.0.0.1 --port 8899 --airdrop-amount 0)
-  if [[ -n "${SOLANA_RPC_URL:-}" ]]; then
-    start_args+=(--rpc-url "$SOLANA_RPC_URL")
-  else
-    start_args+=(--network devnet)
-  fi
-  env -u SURFPOOL_NETWORK_HOST NO_DNA=1 surfpool "${start_args[@]}" --daemon >/dev/null 2>&1
+if surfpool_healthy; then
+  printf 'RPC port 8899 is already healthy; stop it before starting Surfpool.\n' >&2
+  exit 1
 fi
+if curl --silent --max-time 2 "$rpc_url" >/dev/null; then
+  printf 'RPC port 8899 is occupied by another server.\n' >&2
+  exit 1
+fi
+
+start_args=(start --ci --host 127.0.0.1 --port 8899 --airdrop-amount 0)
+if [[ -n "${SOLANA_RPC_URL:-}" ]]; then
+  start_args+=(--rpc-url "$SOLANA_RPC_URL")
+else
+  start_args+=(--network devnet)
+fi
+env -u SURFPOOL_NETWORK_HOST NO_DNA=1 surfpool "${start_args[@]}" --daemon >/dev/null 2>&1
 
 ready=false
 for _ in {1..60}; do
-  if surfpool_running; then
+  if surfpool_healthy; then
     ready=true
     break
   fi

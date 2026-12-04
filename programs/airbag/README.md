@@ -210,6 +210,8 @@ address before deployment. Default keypair paths can be overridden with
 `AIRBAG_DEMO_KEYPAIR_PATH`. Keypair files stay outside the repository.
 
 Stop a Surfpool started by the script with `./scripts/surfpool-up.sh stop`.
+Startup refuses to run when port 8899 already answers `getHealth`; stop the
+existing instance before starting a fresh fork.
 Windows clients should use `http://localhost:8899`; if WSL localhost forwarding
 is unavailable, use the WSL address from `hostname -I` instead.
 
