@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { address, generateKeyPairSigner } from "@solana/kit";
+import {
+  address,
+  getSolanaErrorFromJsonRpcError,
+  generateKeyPairSigner,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+} from "@solana/kit";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
   findAssociatedTokenPda,
@@ -13,6 +18,8 @@ import {
   buildFaucetInstructions,
   FAUCET_SOL_THRESHOLD,
   FaucetTransferError,
+  isFaucetPreflightRejection,
+  isFaucetStatusConfirmed,
   faucetSolPolicy,
   WALLET_SOL_THRESHOLD,
 } from "./faucet-transfer.js";
@@ -179,6 +186,81 @@ describe("POST /api/faucet", () => {
     expect(transfer).toHaveBeenCalledOnce();
     expect(logUncertain).toHaveBeenCalledOnce();
     expect(logUncertain).toHaveBeenCalledWith("signature-123");
+  });
+
+  it("keeps the reservation after a processed status error", async () => {
+    const rateLimiter = createFaucetRateLimiter(makeFaucetRedis());
+    const status = { err: { InstructionError: [0, "Custom"] }, confirmationStatus: "processed" };
+    const transfer = vi.fn(async () => {
+      if (!isFaucetStatusConfirmed(status)) {
+        throw new FaucetTransferError("uncertain", "signature-processed");
+      }
+      return {
+        signature: "signature-processed",
+        usdcAmount: 1_000,
+        solAmount: 0.01,
+        sponsoredFees: false,
+      };
+    });
+
+    const failed = await handleFaucet(options({ rateLimiter, transfer }));
+    const retry = await handleFaucet(options({ rateLimiter, transfer }));
+
+    expect(isFaucetStatusConfirmed(status)).toBe(false);
+    expect(failed.status).toBe(502);
+    expect(retry.status).toBe(429);
+    expect(transfer).toHaveBeenCalledOnce();
+  });
+
+  it("releases the reservation for a Kit-recognized preflight error only", async () => {
+    const rateLimiter = createFaucetRateLimiter(makeFaucetRedis());
+    const preflightError = getSolanaErrorFromJsonRpcError({
+      code: SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+      message: "Transaction simulation failed",
+      data: {},
+    });
+    expect(isFaucetPreflightRejection(preflightError)).toBe(true);
+
+    const transfer = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new FaucetTransferError(
+          isFaucetPreflightRejection(preflightError) ? "preflight-rejected" : "uncertain"
+        )
+      )
+      .mockResolvedValue({
+        signature: "signature-789",
+        usdcAmount: 1_000,
+        solAmount: 0.01,
+        sponsoredFees: false,
+      });
+
+    const failed = await handleFaucet(options({ rateLimiter, transfer }));
+    const retry = await handleFaucet(options({ rateLimiter, transfer }));
+
+    expect(failed.status).toBe(502);
+    expect(retry.status).toBe(200);
+    expect(transfer).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the reservation for a plain object with an RPC code after send", async () => {
+    const rateLimiter = createFaucetRateLimiter(makeFaucetRedis());
+    const error = { code: SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE };
+    expect(isFaucetPreflightRejection(error)).toBe(false);
+
+    const transfer = vi.fn(async () => {
+      throw new FaucetTransferError(
+        isFaucetPreflightRejection(error) ? "preflight-rejected" : "uncertain",
+        "signature-unknown"
+      );
+    });
+
+    const failed = await handleFaucet(options({ rateLimiter, transfer }));
+    const retry = await handleFaucet(options({ rateLimiter, transfer }));
+
+    expect(failed.status).toBe(502);
+    expect(retry.status).toBe(429);
+    expect(transfer).toHaveBeenCalledOnce();
   });
 
   it.each([

@@ -5,6 +5,7 @@ import {
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
+  isSolanaError,
   pipe,
   signTransactionMessageWithSigners,
   setTransactionMessageFeePayerSigner,
@@ -14,6 +15,7 @@ import {
   type Instruction,
   type KeyPairSigner,
   type Signature,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
 } from "@solana/kit";
 import {
   findAssociatedTokenPda,
@@ -31,8 +33,7 @@ export const FAUCET_SOL_AMOUNT_UI = 0.01;
 export const FAUCET_SOL_THRESHOLD = 1_000_000_000n;
 export const WALLET_SOL_THRESHOLD = 5_000_000n;
 
-export type FaucetTransferFailure =
-  "not-submitted" | "preflight-rejected" | "definitive-failure" | "uncertain";
+export type FaucetTransferFailure = "not-submitted" | "preflight-rejected" | "uncertain";
 
 export class FaucetTransferError extends Error {
   constructor(
@@ -42,6 +43,19 @@ export class FaucetTransferError extends Error {
     super("Faucet transfer failed");
     this.name = "FaucetTransferError";
   }
+}
+
+export function isFaucetPreflightRejection(error: unknown): boolean {
+  return isSolanaError(
+    error,
+    SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE
+  );
+}
+
+export function isFaucetStatusConfirmed(
+  status: { confirmationStatus?: string | null } | null | undefined
+): boolean {
+  return status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized";
 }
 
 export function faucetSolPolicy(faucetBalance: bigint, walletBalance: bigint) {
@@ -172,8 +186,7 @@ export async function sendFaucetClaim(
         .sendTransaction(wire, { encoding: "base64", preflightCommitment: "confirmed" })
         .send();
     } catch (error) {
-      const preflightRejected =
-        typeof error === "object" && error !== null && "code" in error && error.code === -32002;
+      const preflightRejected = isFaucetPreflightRejection(error);
       throw new FaucetTransferError(
         preflightRejected ? "preflight-rejected" : "uncertain",
         preflightRejected ? undefined : signature
@@ -182,11 +195,7 @@ export async function sendFaucetClaim(
     signature = submittedSignature;
     for (let attempt = 0; attempt < 120; attempt++) {
       const status = (await rpc.getSignatureStatuses([signature]).send()).value[0];
-      if (status?.err) throw new FaucetTransferError("definitive-failure");
-      if (
-        status?.confirmationStatus === "confirmed" ||
-        status?.confirmationStatus === "finalized"
-      ) {
+      if (isFaucetStatusConfirmed(status)) {
         return {
           signature,
           usdcAmount: FAUCET_TOKEN_AMOUNT_UI,
