@@ -11,13 +11,24 @@ Several agents (Codex, OpenCode, Copilot) work on oxelmour/airbag at the same ti
 
 Each agent owns one lane and only takes tickets from it. A lane is mostly one package, so branches rarely touch the same files.
 
+### Fix round (from 4 Dec, after review #82 and audit #83)
+
+| Lane | Agent | Where it runs | Tickets, in order |
+|---|---|---|---|
+| W: program and generated client | Codex in WSL | own clone `~/airbag-dev` (Linux `node_modules`) | F08 #84, then F01 #85, then F02 #86 |
+| N: keeper, sdk, app | Codex on Windows | `C:\100K\perp-and-pred` | F03 #87, F04 #88, F05 #89, F06 #90, F07 #91 |
+
+Lane W is the only lane that touches `programs/`, `.github/`, `.gitattributes` and `packages/sdk/src/generated/`. Lane N never edits those paths and never runs `cargo`. Both lanes still follow every rule below.
+
+### First round (done)
+
 | Lane | Agent | Tickets (issue numbers) |
 |---|---|---|
 | A: program (Rust) | Codex | T02 #3, T03 #4, T06 #7, T07 #8, T08 #9, T09 #10, T10 #11, T11 #12, T13 #14, T14 #15, T15 #16, T18 #19, T19 #20, T20 #21, T21 #22, T22 #23, T23 #24, T24 #25 |
 | B: repo, sdk, keeper (TypeScript) | OpenCode | T01 #2, T04 #5, T05 #6, T12 #13, T16 #17, T17 #18, T27 #28, T31 #32, T32 #33, T33 #34 |
 | C: app (SvelteKit) | Copilot | T34 #35, T35 #36, T38 #39, T44 #45 |
 
-Tickets from T25 (#26) onward that touch devnet (deploy, faucet, keeper on devnet, buying from the app) need a funded deployer keypair that only the human has. Do not start #26, #27, #29, #30, #31, #37, #38, #40, #41, #42, #43, #44, #46, #47 or #48. When your lane has nothing startable left, stop.
+Tickets from T25 (#26) onward that touch devnet (deploy, faucet, keeper on devnet, buying from the app) need the owner's keypair. Do not start #26, #27, #29, #30, #31, #37, #38, #40, #41, #42, #43, #44, #46, #47 or #48 until the owner says so. Development runs on a local Surfpool first; do not deploy to devnet. When your lane has nothing startable left, stop.
 
 ## Picking a ticket
 
@@ -50,6 +61,7 @@ Tickets from T25 (#26) onward that touch devnet (deploy, faucet, keeper on devne
 
 - **Test first:** for every program, sdk and keeper ticket, follow `.kiro/skills/tdd/SKILL.md`. Write the failing test through the ticket's seam (a LiteSVM transaction for the program, the public sdk function, the keeper's tick function), then make it pass. App tickets are checked by hand and `svelte-check`, so tdd is optional there.
 - **Review before merge:** follow `.kiro/skills/code-review/SKILL.md` on your branch before squash-merging. Use `origin/main` as the fixed point and the ticket as the spec; do not ask anyone for them. If your tool has no sub-agents, run the Standards and Spec reviews one after the other. Fix every finding that breaks an acceptance criterion or a documented rule before merging; note the rest in the PR.
+- **Docs lookups:** use the `context7` MCP for library and framework docs, and the `exa` MCP for anything else on the web (venue APIs, Solana changes). Do not guess an API.
 
 ## Toolchain
 

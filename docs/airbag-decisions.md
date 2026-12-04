@@ -37,6 +37,8 @@ Deadline submission: Selasa 8 Desember 2026, 16:00 ET (= Rabu 9 Desember, 04:00 
 
 - Dua oracle: Pyth dan Chainlink Data Feeds. Cover terpicu jika salah satunya menyentuh batas.
 - Program memeriksa owner akun feed dan feed ID sebelum membaca.
+- Harga Pyth ditolak jika confidence lebih dari 2% dari harga (diputuskan 4 Des).
+- Entri tape dengan waktu setelah jam on-chain tidak bisa memicu cover sampai jam mencapai waktu itu.
 - Price tape: keeper memanggil `observe` tiap 3 detik dalam satu transaksi untuk 6 feed (3 aset × 2 oracle). Harga yang tidak berubah dan aset tanpa cover aktif dilewati. `publish_time` duplikat atau lebih tua ditolak.
 - Tape: ring buffer 2.048 entri per aset, 16 byte per entri (harga, waktu, sumber). Ada 4 tape (SOL, BTC, ETH, DEMO).
 - `trigger`: siapa pun boleh memanggil, tanpa hadiah. Program memeriksa tape, lalu membayar langsung ke wallet pemilik cover.
@@ -57,12 +59,13 @@ Deadline submission: Selasa 8 Desember 2026, 16:00 ET (= Rabu 9 Desember, 04:00 
 - Admin hanya bisa: mengubah parameter dalam batas yang ditulis di kode (margin premi 10–50%, cap 10–50%, rentang volatilitas), menambah aset dan alamat feed, dan pause.
 - Admin tidak bisa: memilih atau membatalkan klaim, menarik dana LP, menghentikan `trigger`, `expire`, atau penarikan dana yang tidak terkunci.
 - Pause hanya menghentikan pembelian cover baru.
+- Hanya upgrade authority program yang boleh memanggil `initialize_config` (diputuskan 4 Des, setelah audit #83).
 - Kunci keeper terpisah dari admin. Keeper hanya bisa `observe`, `trigger`, `expire`, `set_volatility` (dalam batas 40–200%).
 - Program upgradeable selama hackathon (disebut terus terang di README). Mainnet: upgrade authority ke multisig.
 
 ## Token dan wallet
 
-- Mint sendiri bernama aUSDC. Program menerima mint apa pun (mainnet: USDC asli). Faucet Circle tidak dipakai (20 USDC per 2 jam, reCAPTCHA).
+- Mint sendiri bernama aUSDC. Program menerima mint apa pun dengan 6 desimal (mainnet: USDC asli). Faucet Circle tidak dipakai (20 USDC per 2 jam, reCAPTCHA).
 - Burner wallet di localStorage, dengan tombol "Export key". Phantom dan wallet lain lewat Wallet Standard.
 - Faucet: 1.000 aUSDC dan 0,01 SOL per burner. Jika SOL devnet menipis, backend menjadi sponsored fee payer.
 
@@ -86,7 +89,7 @@ Deadline submission: Selasa 8 Desember 2026, 16:00 ET (= Rabu 9 Desember, 04:00 
 | Validasi | Daftar periksa per instruksi (signer, writable, owner, PDA). Setiap baris punya tes negatif di LiteSVM |
 | IDL dan client | Codama macros → IDL → client TS `@solana/kit` (cadangan: web3.js v1) |
 | Web | SvelteKit (Svelte 5 runes), Tailwind, `@sveltejs/adapter-vercel`, di Vercel |
-| Chart | TradeCanvas (diuji Day 0). Cadangan: lightweight-charts dengan slider |
+| Chart | LayerChart (dipakai di Protect, diterima 4 Des). Rencana awal TradeCanvas / lightweight-charts tidak dipakai |
 | Faucet, proxy RPC, impor posisi | server route SvelteKit di Vercel (`/api/faucet`, `/api/rpc` dengan whitelist method dan rate limit, `/api/positions`) |
 | Rate limit faucet | Upstash Redis (gratis) per IP dan per wallet, plus Cloudflare Turnstile mode invisible |
 | Keeper | Cloudflare Durable Object, alarm tiap 3 detik. Kunci di Worker secret. Cadangan: laptop dengan `pm2` |
@@ -112,6 +115,7 @@ Rumus premi ada di Rust dan TS. Satu file golden vectors (JSON) dites di keduany
 
 - LiteSVM: harga premi, cap 25%, data basi, jeda aktivasi, `observe` duplikat, trigger, expire, penarikan LP, batas wewenang admin dan keeper, pause.
 - Satu tes end-to-end di devnet sebelum Day 5.
+- Lingkungan dev (diputuskan 4 Des): semua dijalankan dulu di Surfpool lokal (fork devnet) di laptop. Setelah lolos, deploy baru ke devnet dengan program ID dan keypair milik owner. Deploy Muse (`DRG6k…`) dibuang.
 
 ## Budget SOL devnet (target sekitar 8–9 SOL dengan Pinocchio, dikumpulkan user)
 
@@ -168,7 +172,7 @@ API posisi perp DEX (tanpa auth):
 ### Layar aplikasi (Figma page "App — Airbag", mobile 390 px, Light dan Dark)
 
 - **Protect:** impor wallet atau input manual, daftar posisi dengan harga likuidasi dan sumber oracle-nya, chart dengan garis limit yang bisa di-drag (default 0,5% di dalam harga likuidasi), jendela 15M sampai 7D, slider payout, quote, tombol beli. Aset di luar SOL, BTC, ETH tampil sebagai "Coverage soon".
-- **My Airbags:** status keeper, cover yang siap diklaim di atas, cover aktif dan pending dengan meter jarak ke limit, riwayat.
+- **My Airbags:** status keeper, cover yang siap diklaim di atas, cover aktif dan pending dengan meter jarak ke limit, riwayat. Ditambah pie alokasi payout per market (`MarketAllocationPie`, permintaan owner, dipertahankan 4 Des).
 - **Vault:** statistik, deposit dan withdraw, rincian dana yang terkunci, catatan cara LP untung dan rugi, eksposur per aset dan sisi, aktivitas.
 - **Simulate (DEMO-SOL):** langkah Buy, Active, Wick, Paid, chart dengan titik sentuh, tombol "Simulate wick" dan "Reset demo".
 - **Burner wallet:** alamat, saldo SOL dan aUSDC, tombol faucet, peringatan kunci hanya ada di browser, tombol export key, opsi Phantom.
