@@ -40,16 +40,20 @@ export function decideTick({ now, feeds, tapes, covers, demo }: TickInput): Tick
   // State 0 is open on-chain, including covers still waiting for activation.
   const openCovers = covers.filter((cover) => cover.state === 0);
   const observedAssets = new Set<number>();
+  const pendingExpiries = new Set<Readonly<Cover>>();
   for (const feed of feeds) {
     const tape = tapesByAsset.get(feed.assetId);
-    if (
-      !tape ||
-      !openCovers.some((cover) => cover.assetId === feed.assetId && now <= cover.expiryTs)
-    ) {
-      continue;
-    }
+    if (!tape) continue;
     const lastTs = feed.source === "pyth" ? tape.lastTsPyth : tape.lastTsChainlink;
-    if (feed.publishTime > BigInt(lastTs)) observedAssets.add(feed.assetId);
+    if (feed.publishTime <= BigInt(lastTs)) continue;
+    for (const cover of openCovers) {
+      if (cover.assetId !== feed.assetId) continue;
+      if (now <= cover.expiryTs || feed.publishTime <= cover.expiryTs) {
+        observedAssets.add(feed.assetId);
+      }
+      // Settle against a refreshed tape on a later tick, after observe succeeds.
+      if (feed.publishTime <= cover.expiryTs) pendingExpiries.add(cover);
+    }
   }
   const assetIds = [...observedAssets];
   for (let i = 0; i < assetIds.length; i += 3) {
@@ -66,7 +70,9 @@ export function decideTick({ now, feeds, tapes, covers, demo }: TickInput): Tick
           (cover.side === 1 && entry.price >= cover.limit))
     );
     if (touched) actions.push({ type: "trigger", cover });
-    else if (now > cover.expiryTs) actions.push({ type: "expire", cover });
+    else if (now > cover.expiryTs && !pendingExpiries.has(cover)) {
+      actions.push({ type: "expire", cover });
+    }
   }
   if (demo && now - demo.lastUpdateTs >= 10n) {
     if (!(demo.random >= 0 && demo.random <= 1)) {

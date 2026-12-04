@@ -37,6 +37,27 @@ function tick(input: Partial<TickInput> = {}) {
 }
 
 describe("decideTick", () => {
+  it("records the last in-window update before settling an expired cover", () => {
+    expect(
+      tick({ now: 201n, feeds: [{ assetId: 0, source: "chainlink", publishTime: 199n }] })
+    ).toEqual([{ type: "observe", assetIds: [0] }]);
+    expect(
+      tick({
+        now: 204n,
+        feeds: [{ assetId: 0, source: "chainlink", publishTime: 199n }],
+        tapes: [
+          {
+            ...tape,
+            lastTsChainlink: 199,
+            count: 1,
+            head: 1,
+            entries: [{ price: cover.limit, ts: 199, source: 1 }],
+          },
+        ],
+      })
+    ).toEqual([{ type: "trigger", cover }]);
+  });
+
   it("does nothing with no covers or demo", () => {
     expect(decideTick({ now: 100n, feeds: [], tapes: [], covers: [], demo: null })).toEqual([]);
   });
@@ -100,7 +121,7 @@ describe("decideTick", () => {
     const feeds = [{ assetId: 0, source: "pyth" as const, publishTime: 96n }];
     expect(tick({ now: 99n, feeds })).toEqual([{ type: "observe", assetIds: [0] }]);
     expect(tick({ now: 200n, feeds })).toEqual([{ type: "observe", assetIds: [0] }]);
-    expect(tick({ now: 201n, feeds })).toEqual([{ type: "expire", cover }]);
+    expect(tick({ now: 201n, feeds })).toEqual([{ type: "observe", assetIds: [0] }]);
   });
 
   it("skips feeds without an open cover for that asset", () => {
@@ -256,6 +277,31 @@ describe("decideTick", () => {
   it("expires an untouched cover strictly after expiry", () => {
     expect(tick({ now: 200n })).toEqual([]);
     expect(tick({ now: 201n })).toEqual([{ type: "expire", cover }]);
+  });
+
+  it.each(["pyth", "chainlink"] as const)(
+    "expires immediately when %s has no newer update at or before expiry",
+    (source) => {
+      for (const publishTime of [90n, 201n]) {
+        expect(tick({ now: 202n, feeds: [{ assetId: 0, source, publishTime }] })).toEqual([
+          { type: "expire", cover },
+        ]);
+      }
+    }
+  );
+
+  it("defers expiry only for covers whose window includes the pending update", () => {
+    const earlier = { ...cover, expiryTs: 198n };
+    expect(
+      tick({
+        now: 201n,
+        covers: [earlier, cover],
+        feeds: [{ assetId: 0, source: "pyth", publishTime: 199n }],
+      })
+    ).toEqual([
+      { type: "observe", assetIds: [0] },
+      { type: "expire", cover: earlier },
+    ]);
   });
 
   it("steps the demo price once every ten seconds, even without covers", () => {
