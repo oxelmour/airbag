@@ -20,6 +20,16 @@ Each agent owns one lane and only takes tickets from it. A lane is mostly one pa
 
 Lane W is the only lane that touches `programs/`, `.github/`, `.gitattributes` and `packages/sdk/src/generated/`. Lane N never edits those paths and never runs `cargo`. Both lanes still follow every rule below.
 
+### Surfpool round (after the fix round)
+
+| Lane | Agent | Where it runs | Scope |
+|---|---|---|---|
+| W: program, keeper, bootstrap and smoke scripts | Codex in WSL | `~/airbag-dev` | `programs/`, `keeper/`, `.github/`, `packages/sdk/src/generated/`, Surfpool scripts |
+| C: app and sdk | GitHub Copilot on Windows | `C:\100K\perp-and-pred` | `app/`, `packages/sdk/` except `generated/` |
+| Review | Codex on Windows | `C:\100K\perp-and-pred` | report only, `.kiro/skills/code-review/SKILL.md` |
+
+Copilot never runs `cargo`; any ticket that needs a program build belongs to lane W. Kiro coordinates through Orca and checks CI, `cargo` in WSL and `pnpm` before each round is called done.
+
 ### First round (done)
 
 | Lane | Agent | Tickets (issue numbers) |
