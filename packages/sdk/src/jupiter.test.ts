@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import fixture from "./fixtures/jupiter-positions.json";
 import { JUPITER_LIQ_PRICE_SOURCE, fetchJupiterPositions } from "./positions.js";
@@ -18,6 +18,44 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe("fetchJupiterPositions with the recorded fixture", () => {
+  it.each([
+    ["sizeUsd", "0"],
+    ["sizeUsd", "-1"],
+    ["entryPriceUsd", "0"],
+    ["entryPriceUsd", "-1"],
+    ["liquidationPriceUsd", "0"],
+    ["liquidationPriceUsd", "-1"],
+    ["collateralUsd", "-1"],
+  ])("returns an error entry for %s=%s", async (field, value) => {
+    const result = await fetchJupiterPositions(WALLET, {
+      fetch: async () => jsonResponse({ dataList: [{ ...fixture.dataList[0], [field]: value }] }),
+    });
+    expect(result).toEqual({
+      venue: "jupiter",
+      error: expect.stringContaining("failed validation"),
+    });
+  });
+  it("times out a stalled body and aborts the request", async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | null | undefined;
+      const pending = fetchJupiterPositions(WALLET, {
+        timeoutMs: 10,
+        fetch: async (_input, init) => {
+          signal = init?.signal;
+          return new Response(new ReadableStream({ start() {} }));
+        },
+      });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await Promise.race([pending, Promise.resolve("body still pending")])).toEqual({
+        venue: "jupiter",
+        error: expect.stringContaining("timed out after 10ms"),
+      });
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("maps the recorded real response to the shared position shape", async () => {
     let requestedUrl = "";
     const fetchFn = async (input: string | URL | Request) => {

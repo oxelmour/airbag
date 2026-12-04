@@ -28,28 +28,39 @@ const phoenixPositionSchema = z.object({
   entryPriceUsd: decimalValue.pipe(z.number().positive()),
 });
 
+// Live responses wrap risk values in { value, decimals, ui }; older API
+// documentation describes the same human-readable field as a string.
+const riskValue = z.union([
+  decimalValue,
+  z.object({ ui: decimalValue }).transform((value) => value.ui),
+]);
+
 const phoenixStateResponseSchema = z.object({
   snapshot: z.object({
     subaccounts: z.array(
       z.object({
-        positions: z.array(phoenixPositionSchema),
-      })
-    ),
-  }),
-  margin: z.object({
-    positions: z.record(
-      z.string(),
-      z.object({
-        liquidationPrice: decimalValue.pipe(
-          z.number().refine((price) => price === -1 || price >= 0)
-        ),
+        subaccountIndex: z.number().int().nonnegative().safe(),
+        collateral: decimalValue.pipe(z.number().nonnegative()).optional(),
+        positions: z.array(phoenixPositionSchema).default([]),
+        margin: z
+          .object({
+            positions: z.record(
+              z.string(),
+              z.object({
+                liquidationPrice: riskValue.pipe(
+                  z.number().refine((price) => price === -1 || price >= 0)
+                ),
+              })
+            ),
+          })
+          .nullish(),
       })
     ),
   }),
 });
 
 const phoenixMarketResponseSchema = z.object({
-  baseLotsDecimals: z.number().int().min(0).max(30),
+  baseLotsDecimals: z.number().int().min(-30).max(30),
 });
 
 type PhoenixPosition = z.infer<typeof phoenixPositionSchema>;
@@ -66,7 +77,8 @@ function mapPhoenixPosition(
   raw: PhoenixPosition,
   subaccountIndex: number,
   baseLotsDecimals: number,
-  liquidationPrice: number
+  liquidationPrice: number,
+  margin: number | null
 ): Position | null {
   if (raw.basePositionLots === 0) return null;
 
@@ -81,11 +93,9 @@ function mapPhoenixPosition(
     side: raw.basePositionLots > 0 ? "long" : "short",
     size,
     entry: raw.entryPriceUsd,
-    // The documented Phoenix fields do not include collateral per position.
-    margin: 0,
+    margin,
     liqPrice: liquidationPrice === -1 ? 0 : liquidationPrice,
-    // Phoenix subaccount 0 is the main cross-margin account; subsequent
-    // subaccounts are isolated. The state response has no per-position mode.
+    // Use the explicit index: response array order is not an account identity.
     marginMode: subaccountIndex === 0 ? "cross" : "isolated",
     liqPriceSource: PHOENIX_LIQ_PRICE_SOURCE,
     covered: (COVERED_ASSETS as readonly string[]).includes(asset),
@@ -168,16 +178,29 @@ export async function fetchPhoenixPositions(
         );
         const decimalsBySymbol = new Map(decimalsEntries);
 
-        return subaccounts.flatMap((subaccount, subaccountIndex) =>
+        return subaccounts.flatMap((subaccount) =>
           subaccount.positions
             .map((raw) => {
               if (raw.basePositionLots === 0) return null;
-              const liquidationPrice = parsed.data.margin.positions[raw.symbol]?.liquidationPrice;
+              const liquidationPrice = subaccount.margin?.positions[raw.symbol]?.liquidationPrice;
               const decimals = decimalsBySymbol.get(raw.symbol);
               if (liquidationPrice === undefined || decimals === undefined) {
                 throw new Error(`missing margin or market data for ${raw.symbol}`);
               }
-              return mapPhoenixPosition(raw, subaccountIndex, decimals, liquidationPrice);
+              // Quote collateral uses six decimals. Cross collateral is shared
+              // across positions, so the importer must ask for their margin.
+              // https://docs.phoenix.trade/sdk/native-sol-collateral
+              const margin =
+                subaccount.subaccountIndex > 0 && subaccount.collateral !== undefined
+                  ? subaccount.collateral / 1_000_000
+                  : null;
+              return mapPhoenixPosition(
+                raw,
+                subaccount.subaccountIndex,
+                decimals,
+                liquidationPrice,
+                margin
+              );
             })
             .filter((position): position is Position => position !== null)
         );

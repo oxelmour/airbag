@@ -40,6 +40,20 @@ const ACCOUNTS = [
 // Plausible price bands (USD) used as a sanity check on the decoded reference.
 const BANDS = { SOL: [10, 1000], BTC: [10000, 500000], ETH: [500, 50000] };
 
+// Same owner/discriminator and minimum serialized lengths as the program parser.
+const LAYOUTS = {
+  pyth: {
+    owner: "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+    discriminator: Buffer.from([34, 241, 35, 99, 157, 126, 244, 205]),
+    minimumLength: 133,
+  },
+  chainlink: {
+    owner: "HEvSKofvBgfaexv23kMabbYqxasxU3mQ4ibBMEmJWHny",
+    discriminator: Buffer.from([0x60, 0xb3, 0x45, 0x42, 0x80, 0x81, 0x49, 0x75]),
+    minimumLength: 248,
+  },
+};
+
 // Format a scaled integer as a decimal string: value * 10^exponent.
 function toDecimalString(value, exponent) {
   const negative = value < 0n;
@@ -133,6 +147,15 @@ async function main() {
   for (const account of ACCOUNTS) {
     const value = await fetchAccount(account.address);
     const data = Buffer.from(value.data[0], "base64");
+    const layout = LAYOUTS[account.oracle];
+    if (value.owner !== layout.owner) throw new Error(`Invalid ${account.oracle} owner`);
+    if (!data.subarray(0, 8).equals(layout.discriminator)) {
+      throw new Error(`Invalid ${account.oracle} discriminator`);
+    }
+    if (data.length < layout.minimumLength) throw new Error(`Truncated ${account.oracle} account`);
+    if (account.oracle === "pyth" && data[40] !== 1) {
+      throw new Error("Pyth account is not fully verified");
+    }
     const reference = account.oracle === "pyth" ? decodePyth(data) : decodeChainlink(data);
     const price = Number(reference.price_decimal);
     const [low, high] = BANDS[account.asset];

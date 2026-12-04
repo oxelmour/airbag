@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import btcMarket from "./fixtures/phoenix-market-btc.json";
-import dogeMarket from "./fixtures/phoenix-market-doge.json";
-import solMarket from "./fixtures/phoenix-market-sol.json";
+import markets from "./fixtures/phoenix-markets.json";
+import provenance from "./fixtures/phoenix-provenance.json";
 import fixture from "./fixtures/phoenix-trader-state.json";
 import {
   PHOENIX_LIQ_PRICE_SOURCE,
@@ -12,7 +11,7 @@ import {
   fetchPhoenixPositions,
 } from "./index.js";
 
-const WALLET = "11111111111111111111111111111111";
+const WALLET = fixture.authority;
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -26,9 +25,8 @@ function recordedFetch(requests: string[] = []): typeof fetch {
     const url = input.toString();
     requests.push(url);
     if (url === `${PHOENIX_TRADER_STATE_URL}/${WALLET}`) return jsonResponse(fixture);
-    if (url === `${PHOENIX_MARKET_URL}/SOL`) return jsonResponse(solMarket);
-    if (url === `${PHOENIX_MARKET_URL}/BTC`) return jsonResponse(btcMarket);
-    if (url === `${PHOENIX_MARKET_URL}/DOGE`) return jsonResponse(dogeMarket);
+    const market = markets.find((market) => url === `${PHOENIX_MARKET_URL}/${market.symbol}`);
+    if (market) return jsonResponse(market);
     throw new Error(`Unexpected URL: ${url}`);
   };
 }
@@ -38,70 +36,63 @@ describe("fetchPhoenixPositions with documented response fixtures", () => {
     const requests: string[] = [];
     const result = await fetchPhoenixPositions(WALLET, { fetch: recordedFetch(requests) });
 
-    expect(requests).toEqual([
-      `${PHOENIX_TRADER_STATE_URL}/${WALLET}`,
-      `${PHOENIX_MARKET_URL}/SOL`,
-      `${PHOENIX_MARKET_URL}/BTC`,
-      `${PHOENIX_MARKET_URL}/DOGE`,
-    ]);
-    expect(PHOENIX_LIQ_PRICE_SOURCE).toBe("Phoenix mark price (median of three)");
+    expect(new Set(requests).size).toBe(requests.length);
+    expect(requests[0]).toBe(`${PHOENIX_TRADER_STATE_URL}/${WALLET}`);
+    expect(provenance).toHaveProperty("capturedAt");
+    if (!("positions" in result)) throw new Error(result.error);
+    expect(result.positions).toHaveLength(110);
+    expect(result.positions).toContainEqual({
+      venue: "phoenix",
+      asset: "SOL",
+      side: "short",
+      size: expect.closeTo(0.6443, 8),
+      entry: 64.43,
+      margin: null,
+      liqPrice: 7648.85,
+      marginMode: "cross",
+      liqPriceSource: PHOENIX_LIQ_PRICE_SOURCE,
+      covered: true,
+    });
+    expect(result.positions).toContainEqual({
+      venue: "phoenix",
+      asset: "ORE",
+      side: "long",
+      size: expect.closeTo(1.41267, 8),
+      entry: 67.27,
+      margin: 1.263903,
+      liqPrice: 8.5,
+      marginMode: "isolated",
+      liqPriceSource: PHOENIX_LIQ_PRICE_SOURCE,
+      covered: false,
+    });
+    expect(
+      result.positions
+        .filter((position) => position.marginMode === "cross")
+        .every((position) => position.margin === null)
+    ).toBe(true);
+  });
+  it("exposes the email and Google wallet hint through the SDK entrypoint", () => {
+    expect(PHOENIX_WALLET_HINT).toContain("wallet Phoenix created for them");
+  });
+
+  it("uses explicit subaccount indices and leaves absent collateral unknown", async () => {
+    const isolated = { ...fixture.snapshot.subaccounts[1], collateral: undefined };
+    const result = await fetchPhoenixPositions(WALLET, {
+      fetch: async (input) =>
+        input.toString().includes("/trader/state/")
+          ? jsonResponse({ ...fixture, snapshot: { ...fixture.snapshot, subaccounts: [isolated] } })
+          : recordedFetch()(input),
+    });
     expect(result).toEqual({
       venue: "phoenix",
       positions: [
-        {
-          venue: "phoenix",
-          asset: "SOL",
-          side: "long",
-          size: 2500,
-          entry: 100,
-          margin: 0,
-          liqPrice: 75,
-          marginMode: "cross",
-          liqPriceSource: PHOENIX_LIQ_PRICE_SOURCE,
-          covered: true,
-        },
-        {
-          venue: "phoenix",
-          asset: "SOL",
-          side: "short",
-          size: 330,
-          entry: 110,
-          margin: 0,
-          liqPrice: 75,
-          marginMode: "cross",
-          liqPriceSource: PHOENIX_LIQ_PRICE_SOURCE,
-          covered: true,
-        },
-        {
-          venue: "phoenix",
-          asset: "BTC",
-          side: "short",
-          size: 600,
-          entry: 50000,
-          margin: 0,
-          liqPrice: 57000,
+        expect.objectContaining({
+          asset: "ORE",
+          margin: null,
           marginMode: "isolated",
-          liqPriceSource: PHOENIX_LIQ_PRICE_SOURCE,
-          covered: true,
-        },
-        {
-          venue: "phoenix",
-          asset: "DOGE",
-          side: "long",
-          size: 800,
-          entry: 0.4,
-          margin: 0,
-          liqPrice: 0,
-          marginMode: "isolated",
-          liqPriceSource: PHOENIX_LIQ_PRICE_SOURCE,
-          covered: false,
-        },
+        }),
       ],
     });
-  });
-
-  it("exposes the email and Google wallet hint through the SDK entrypoint", () => {
-    expect(PHOENIX_WALLET_HINT).toContain("wallet Phoenix created for them");
   });
 
   it("returns an error entry when the state request fails", async () => {
@@ -129,7 +120,7 @@ describe("fetchPhoenixPositions with documented response fixtures", () => {
 
   it("returns an error entry for a malformed state response", async () => {
     const result = await fetchPhoenixPositions(WALLET, {
-      fetch: async () => jsonResponse({ snapshot: { subaccounts: [] }, margin: { positions: [] } }),
+      fetch: async () => jsonResponse({ snapshot: { subaccounts: "invalid" } }),
     });
     expect(result).toEqual({
       venue: "phoenix",

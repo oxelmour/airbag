@@ -1,42 +1,53 @@
 {
-  "_fixture": "Recorded response shape from the documented T32 fields on 2026-12-03; synthetic values, not fetched live (offline VM). Assumptions: success/data envelope, unscaled decimal strings, amount in base units, margin in USD, isolated boolean, and liquidation_price supplied for both isolated and cross positions.",
   "success": true,
   "data": [
     {
+      "id": "812f9242-bc17-4658-b190-c8cd3c76ecbc",
+      "symbol": "SP500",
+      "side": "ask",
+      "amount": "0.015",
+      "entry_price": "7373.264",
+      "margin": "0",
+      "funding": "0.045797",
+      "isolated": false,
+      "liquidation_price": "2250098.373252",
+      "realized_pnl": "-0.030687",
+      "created_at": 1794700098691,
+      "updated_at": 1796400014894,
+      "li": 17723391876
+    },
+    {
+      "id": "5fe5a68a-4aa9-4ca2-9045-b0f52cfb3406",
+      "symbol": "USDJPY",
+      "side": "ask",
+      "amount": "53.56",
+      "entry_price": "159.667065",
+      "margin": "716.711619",
+      "funding": "3.871744",
+      "isolated": true,
+      "liquidation_price": "171.335185",
+      "realized_pnl": "-0.316807",
+      "created_at": 1794991246591,
+      "updated_at": 1796400016694,
+      "li": 17723394951
+    },
+    {
+      "id": "b2e41950-a9fa-419d-9195-6cd31e6923db",
       "symbol": "SOL",
-      "side": "bid",
-      "amount": "10",
-      "entry_price": "150",
-      "margin": "300",
-      "isolated": true,
-      "liquidation_price": "121.5"
-    },
-    {
-      "symbol": "BTC",
       "side": "ask",
-      "amount": "0.02",
-      "entry_price": "95000",
-      "margin": "400",
-      "isolated": false,
-      "liquidation_price": "113500.25"
-    },
-    {
-      "symbol": "ETH",
-      "side": "bid",
-      "amount": "1.5",
-      "entry_price": "3200",
-      "margin": "600",
-      "isolated": false,
-      "liquidation_price": "2700.5"
-    },
-    {
-      "symbol": "DOGE",
-      "side": "ask",
-      "amount": "1000",
-      "entry_price": "0.4",
-      "margin": "80",
+      "amount": "299.36",
+      "entry_price": "67.213981",
+      "margin": "4078.403041",
+      "funding": "54.167541",
       "isolated": true,
-      "liquidation_price": "0.475"
+      "liquidation_price": "78.866071",
+      "realized_pnl": "46.11907",
+      "created_at": 1795615294061,
+      "updated_at": 1796400014444,
+      "li": 17723391449
     }
-  ]
+  ],
+  "error": null,
+  "code": null,
+  "last_order_id": 17723394951
 }

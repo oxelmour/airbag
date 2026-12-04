@@ -1,0 +1,7 @@
+{
+  "positions_url": "https://api.pacifica.fi/api/v1/positions?account=GkUrXufUX2BqUCPC8rh8GA97qDRHduMVbzMyJYWRorBt",
+  "account_url": "https://api.pacifica.fi/api/v1/account?account=GkUrXufUX2BqUCPC8rh8GA97qDRHduMVbzMyJYWRorBt",
+  "captured_at": "2026-12-04T16:55:47.5952550Z",
+  "discovery_url": "https://api.pacifica.fi/api/v1/leaderboard",
+  "privacy_mode": false
+}
