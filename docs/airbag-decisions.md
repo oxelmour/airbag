@@ -115,7 +115,7 @@ Rumus premi ada di Rust dan TS. Satu file golden vectors (JSON) dites di keduany
 
 - LiteSVM: harga premi, cap 25%, data basi, jeda aktivasi, `observe` duplikat, trigger, expire, penarikan LP, batas wewenang admin dan keeper, pause.
 - Satu tes end-to-end di devnet sebelum Day 5.
-- Lingkungan dev (diputuskan 4 Des): semua dijalankan dulu di Surfpool lokal (fork devnet) di laptop. Setelah lolos, deploy baru ke devnet dengan program ID dan keypair milik owner. Deploy Muse (`DRG6k…`) dibuang.
+- Lingkungan dev (diputuskan 4 Des): semua dijalankan dulu di Surfpool lokal (fork devnet) di laptop. Setelah lolos, deploy baru ke devnet dengan program ID dan keypair milik owner. Deploy Muse sebelumnya dibuang.
 
 ## Budget SOL devnet (target sekitar 8–9 SOL dengan Pinocchio, dikumpulkan user)
 

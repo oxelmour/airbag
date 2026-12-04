@@ -149,7 +149,7 @@ import {
 } from "../pdas/index.js";
 
 export const AIRBAG_PROGRAM_ADDRESS =
-  "DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB" as Address<"DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB">;
+  "EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE" as Address<"EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE">;
 
 export enum AirbagAccount {
   Asset,
@@ -286,7 +286,7 @@ export function identifyAirbagInstruction(
 }
 
 export type ParsedAirbagInstruction<
-  TProgram extends string = "DRG6kAhhmDL2WxJZ8HHJQAwmziAHeWKn7ZuWLjiuzWfB",
+  TProgram extends string = "EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE",
 > =
   | ({ instructionType: AirbagInstruction.Placeholder } & ParsedPlaceholderInstruction<TProgram>)
   | ({

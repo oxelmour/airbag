@@ -21,8 +21,8 @@ margin, 25% exposure cap, 40–200% volatility, 120-second staleness and activat
 delay, 1% minimum distance, 0.10 aUSDC minimum premium, 1,000 aUSDC maximum payout,
 15-minute to 7-day windows, and a 5-minute demo window.
 
-The program will remain upgradeable during the hackathon. This skeleton has not
-been deployed and holds no funds.
+The program will remain upgradeable during the hackathon. It is deployed only to
+the local Surfpool fork; no devnet or mainnet deployment is part of this setup.
 
 ## Vault initialization (T09)
 
@@ -163,7 +163,7 @@ unauthorized demo authority, non-demo asset/vault, and repeat simulation.
 
 - Rust **1.99.1**, pinned in the root `rust-toolchain.toml`.
 - Agave / Solana CLI **4.1.2**.
-- `cargo-build-sbf` **4.1.0**, platform-tools **v1.54**.
+- `cargo-build-sbf` **4.1.0**, platform-tools **v1.58**.
 
 These versions were confirmed using version queries on the ticket machine. Host
 Rust is distinct from the Rust compiler bundled with Agave's SBF platform-tools.
@@ -191,20 +191,29 @@ source scaffold as passing build, test, clippy or IDL verification.
 ## Program ID and keypairs
 
 `program-id.txt` is the single build configuration source for the public program
-address. It currently contains the official template's **placeholder ID**, which
-must be replaced with the intended program keypair's public address before a
-local/devnet deployment. `build.rs` reads it and generates `declare_id!` in Cargo's
-`OUT_DIR`; program code, PDA derivation and tests all consume `airbag::ID`. Do not
-hand-edit several copies of the ID.
+address, currently `EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE`. It matches the
+public key in `~/.config/solana/airbag-program.json`. `build.rs` reads it and
+generates `declare_id!` in Cargo's `OUT_DIR`; program code, PDA derivation and
+tests all consume `airbag::ID`. Do not hand-edit several copies of the ID.
 
-An unfunded Ed25519 program keypair was generated outside the repository in a
-private `/tmp/airbag-t02-*` directory (directory mode 0700, file mode 0600). Its
-path is in the ticket handoff, not build config. No keypair is committed or stored
-inside this checkout. Preserve it outside the repo if it will be used later;
-`/tmp` is ephemeral. No deployer was created or funded, and no transaction was
-sent to a network. Before deployment the coordinator must also direct Agave's
-program-keypair output outside the repo; never allow a build/deploy tool to create
-`*-keypair.json` inside this checkout.
+## Local Surfpool fork
+
+From the repository root, run `./scripts/surfpool-up.sh`. It builds the `--arch
+v3` program, starts Surfpool in the background on `http://127.0.0.1:8899`, funds
+the local authority, keeper and demo keypairs, and deploys the program with the
+authority in `~/.config/solana/id.json`. `SOLANA_RPC_URL`, when set, is used only
+as Surfpool's remote datasource; the deploy target remains local. The program
+keypair is not airdropped because that creates a System account at the program
+address before deployment. Default keypair paths can be overridden with
+`DEPLOYER_KEYPAIR_PATH`,
+`AIRBAG_PROGRAM_KEYPAIR_PATH`, `AIRBAG_KEEPER_KEYPAIR_PATH`, and
+`AIRBAG_DEMO_KEYPAIR_PATH`. Keypair files stay outside the repository.
+
+Stop a Surfpool started by the script with `./scripts/surfpool-up.sh stop`.
+Startup refuses to run when port 8899 already answers `getHealth`; stop the
+existing instance before starting a fresh fork.
+Windows clients should use `http://localhost:8899`; if WSL localhost forwarding
+is unavailable, use the WSL address from `hostname -I` instead.
 
 ## Codama IDL
 
