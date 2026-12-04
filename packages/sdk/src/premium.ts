@@ -17,7 +17,7 @@ export interface QuotePremiumInput {
   /** Cover limit in USD x 1e8, at least 1% from spot on the covered side. */
   limit: bigint | number;
   side: PositionSide;
-  /** 900–604,800 seconds for real assets; 300-second minimum for demo. */
+  /** 900–604,800 seconds for real assets; exactly 300 seconds for demo. */
   windowSecs: number;
   /** aUSDC base units (6 decimals), up to 1,000,000,000. */
   payout: bigint | number;
@@ -27,7 +27,7 @@ export interface QuotePremiumInput {
   marginBps: number;
   /** Premium floor in base units. Defaults to 100,000 (0.10 aUSDC). */
   minPremium?: bigint | number;
-  /** Select the demo minimum window; defaults to false. */
+  /** Select the fixed demo window; defaults to false. */
   isDemo?: boolean;
 }
 
@@ -47,7 +47,12 @@ export function quotePremium(input: QuotePremiumInput): PremiumQuote {
   const payout = u64(input.payout, "payout", 1n, 1_000_000_000n);
   const minPremium = u64(input.minPremium ?? 100_000n, "minPremium");
   validateSide(input.side);
-  integerInRange(input.windowSecs, input.isDemo ? 300 : 900, 604_800, "windowSecs");
+  integerInRange(
+    input.windowSecs,
+    input.isDemo ? 300 : 900,
+    input.isDemo ? 300 : 604_800,
+    "windowSecs"
+  );
   integerInRange(input.volBps, 4_000, 20_000, "volBps");
   integerInRange(input.marginBps, 1_000, 5_000, "marginBps");
   const distance = input.side === "long" ? spot - limit : limit - spot;
