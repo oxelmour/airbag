@@ -46,6 +46,57 @@ describe("RPC proxy request validation", () => {
 });
 
 describe("RPC rate limiter", () => {
+  it("keeps production fail-closed when Upstash is absent", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const response = await handleRpcProxy({
+      request: new Request("http://localhost/api/rpc", { method: "POST", body: "invalid JSON" }),
+      rpcUrl: "https://rpc.invalid",
+      clientIp: "192.0.2.1",
+      rateLimiter: null,
+      development: false,
+      fetcher,
+    });
+    expect(response.status).toBe(503);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("charges ten units for a batch, rejecting call 61 while a single call still works", async () => {
+    const counts = new Map<string, number>();
+    const redis = {
+      eval: async (_script: string, keys: string[], args: (string | number)[]) => {
+        const count = (counts.get(keys[0]) ?? 0) + Number(args[1] ?? 1);
+        counts.set(keys[0], count);
+        return [count, 10_000];
+      },
+    };
+    const rateLimiter = createRpcRateLimiter(redis);
+    const fetcher = vi.fn<typeof fetch>(async () => new Response('{"result":1}'));
+    const send = (count: number, ip = "192.0.2.1") =>
+      handleRpcProxy({
+        request: new Request("http://localhost/api/rpc", {
+          method: "POST",
+          body: JSON.stringify(
+            count === 1
+              ? { jsonrpc: "2.0", id: 1, method: "getSlot" }
+              : Array.from({ length: count }, (_, id) => ({
+                  jsonrpc: "2.0",
+                  id,
+                  method: "getSlot",
+                }))
+          ),
+        }),
+        rpcUrl: "https://rpc.invalid",
+        clientIp: ip,
+        rateLimiter,
+        development: false,
+        fetcher,
+      });
+    for (let batch = 0; batch < 6; batch++) expect((await send(10)).status).toBe(200);
+    const rejected = await send(1);
+    expect(rejected.status).toBe(429);
+    expect(rejected.headers.get("retry-after")).toBe("10");
+    expect(fetcher).toHaveBeenCalledTimes(6);
+    expect((await send(1, "192.0.2.2")).status).toBe(200);
+  });
   it("counts requests per IP and reports the retry delay after the limit", async () => {
     const counts = new Map<string, number>();
     const redis = {

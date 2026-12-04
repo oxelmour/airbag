@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 
 const INCREMENT_AND_TTL = `
-local count = redis.call("INCR", KEYS[1])
-if count == 1 then
+local count = redis.call("INCRBY", KEYS[1], ARGV[2])
+if count == tonumber(ARGV[2]) then
   redis.call("PEXPIRE", KEYS[1], ARGV[1])
 end
 return { count, redis.call("PTTL", KEYS[1]) }
@@ -43,7 +43,7 @@ export interface RateLimitDecision {
 }
 
 export interface RpcRateLimiter {
-  limit(ip: string): Promise<RateLimitDecision>;
+  limit(ip: string, calls?: number): Promise<RateLimitDecision>;
 }
 
 export function createRpcRateLimiter(
@@ -61,10 +61,13 @@ export function createRpcRateLimiter(
   }
 
   return {
-    async limit(ip) {
+    async limit(ip, calls = 1) {
+      if (!Number.isSafeInteger(calls) || calls < 1) {
+        throw new RangeError("RPC call count must be a positive safe integer");
+      }
       const ipHash = createHash("sha256").update(ip).digest("hex");
       const key = `airbag:rpc:${ipHash}`;
-      const result = await redis.eval(INCREMENT_AND_TTL, [key], [windowMs]);
+      const result = await redis.eval(INCREMENT_AND_TTL, [key], [windowMs, calls]);
 
       if (!Array.isArray(result) || result.length !== 2) {
         throw new Error("Unexpected Redis rate-limit response");
