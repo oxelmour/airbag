@@ -34,6 +34,7 @@ pub fn create_test_svm() -> LiteSVM {
         concat!(env!("CARGO_MANIFEST_DIR"), "/target/deploy/airbag.so"),
     )
     .expect("build the SBF artifact with cargo build-sbf before running tests");
+    set_upgrade_authority(&mut svm, Pubkey::default());
     svm
 }
 
@@ -42,7 +43,37 @@ pub fn create_funded_payer(svm: &mut LiteSVM) -> Keypair {
     let payer = Keypair::new();
     svm.airdrop(&payer.pubkey(), 500_000_000)
         .expect("fund test payer");
+    // The first funded payer represents the program deployer's upgrade authority.
+    if svm.get_account(&program_data_address()).unwrap().data[13..45] == [0; 32] {
+        set_upgrade_authority(svm, payer.pubkey());
+    }
     payer
+}
+
+pub fn loader_id() -> Pubkey {
+    Pubkey::from_str("BPFLoaderUpgradeab1e11111111111111111111111").unwrap()
+}
+
+pub fn program_data_address() -> Pubkey {
+    Pubkey::find_program_address(&[airbag::ID.as_ref()], &loader_id()).0
+}
+
+pub fn set_upgrade_authority(svm: &mut LiteSVM, authority: Pubkey) {
+    let mut data = vec![0; 45];
+    data[..4].copy_from_slice(&3u32.to_le_bytes());
+    data[12] = 1;
+    data[13..45].copy_from_slice(authority.as_ref());
+    svm.set_account(
+        program_data_address(),
+        Account {
+            lamports: svm.minimum_balance_for_rent_exemption(data.len()),
+            data,
+            owner: loader_id(),
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
 }
 
 /// Creates a six-decimal aUSDC test mint controlled by the payer.

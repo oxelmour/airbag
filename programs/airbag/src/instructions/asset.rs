@@ -1,14 +1,7 @@
 //! Asset creation and keeper-controlled volatility updates.
 
 use const_crypto::ed25519;
-use pinocchio::{
-    account::AccountView,
-    cpi::{invoke_signed, Seed, Signer},
-    error::ProgramError,
-    instruction::{InstructionAccount, InstructionView},
-    sysvars::{rent::Rent, Sysvar},
-    Address, ProgramResult,
-};
+use pinocchio::{account::AccountView, cpi::Seed, error::ProgramError, Address, ProgramResult};
 
 use crate::{
     errors::AirbagError,
@@ -20,7 +13,6 @@ use crate::{
 
 const SYSTEM_PROGRAM_ID: Address = Address::new_from_array([0; 32]);
 const ADD_ASSET_DATA_LEN: usize = 2 + 7 * 32;
-const CREATE_ACCOUNT_DATA_LEN: usize = 4 + 8 + 8 + 32;
 const CONFIG_ADDRESS_AND_BUMP: ([u8; 32], u8) =
     ed25519::derive_program_address(&[CONFIG_SEED], crate::ID.as_array());
 
@@ -49,6 +41,9 @@ pub fn add_asset(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     let mut offset = 0;
     let asset_id = read_u8(data, &mut offset)?;
     let kind = read_u8(data, &mut offset)?;
+    if !matches!((asset_id, kind), (0..=2, ORACLE_KIND) | (3, DEMO_KIND)) {
+        return Err(ProgramError::InvalidInstructionData);
+    }
     let vault = read_address(data, &mut offset)?;
     let pyth_account = read_address(data, &mut offset)?;
     let pyth_owner = read_address(data, &mut offset)?;
@@ -196,24 +191,6 @@ fn create_asset_account(
     asset_id: u8,
     bump: u8,
 ) -> ProgramResult {
-    let rent = Rent::get()?;
-    let lamports = rent.try_minimum_balance(Asset::LEN)?;
-    let space = u64::try_from(Asset::LEN).map_err(|_| ProgramError::InvalidAccountData)?;
-    let mut data = [0; CREATE_ACCOUNT_DATA_LEN];
-    data[..4].copy_from_slice(&0u32.to_le_bytes());
-    data[4..12].copy_from_slice(&lamports.to_le_bytes());
-    data[12..20].copy_from_slice(&space.to_le_bytes());
-    data[20..52].copy_from_slice(crate::ID.as_array());
-
-    let metas = [
-        InstructionAccount::writable_signer(admin.address()),
-        InstructionAccount::writable_signer(asset.address()),
-    ];
-    let instruction = InstructionView {
-        program_id: &SYSTEM_PROGRAM_ID,
-        accounts: &metas,
-        data: &data,
-    };
     let asset_id_seed = [asset_id];
     let bump_seed = [bump];
     let seeds = [
@@ -221,8 +198,14 @@ fn create_asset_account(
         Seed::from(&asset_id_seed),
         Seed::from(&bump_seed),
     ];
-    let signer = Signer::from(&seeds);
-    invoke_signed(&instruction, &[admin, asset, system_program], &[signer])
+    super::initialize_vault::create_account(
+        admin,
+        asset,
+        system_program,
+        &crate::ID,
+        Asset::LEN,
+        &seeds,
+    )
 }
 
 fn read_u8(data: &[u8], offset: &mut usize) -> Result<u8, ProgramError> {

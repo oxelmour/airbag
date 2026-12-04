@@ -117,7 +117,7 @@ fn adds_oracle_and_demo_assets_and_reads_back_their_fields() {
 #[test]
 fn keeper_volatility_is_clamped_and_non_keepers_are_rejected() {
     let (mut svm, payer, admin, keeper, config) = setup_config();
-    let args = demo_asset(0);
+    let args = demo_asset(3);
     let asset = asset_pda(args.asset_id);
     let add = send_transaction(
         &mut svm,
@@ -208,6 +208,7 @@ fn setup_config() -> (litesvm::LiteSVM, Keypair, Keypair, Keypair, Pubkey) {
             AccountMeta::new(payer.pubkey(), true),
             AccountMeta::new(config, false),
             AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
+            AccountMeta::new_readonly(common::program_data_address(), false),
         ],
         data,
     };
@@ -280,6 +281,85 @@ fn demo_asset(asset_id: u8) -> AssetArgs {
 
 fn asset_pda(asset_id: u8) -> Pubkey {
     Pubkey::find_program_address(&[b"asset", &[asset_id]], &airbag::ID).0
+}
+
+#[test]
+fn asset_creation_survives_prefunding() {
+    for lamports in [1, 10_000_000] {
+        let (mut svm, payer, admin, _, config) = setup_config();
+        let args = demo_asset(3);
+        let asset = asset_pda(3);
+        svm.set_account(
+            asset,
+            solana_sdk::account::Account {
+                lamports,
+                data: vec![],
+                owner: SYSTEM_PROGRAM,
+                executable: false,
+                rent_epoch: 0,
+            },
+        )
+        .unwrap();
+        let result = send_transaction(
+            &mut svm,
+            &payer,
+            &[add_asset_instruction(admin.pubkey(), config, asset, &args)],
+            &[&admin],
+        );
+        assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+        let account = svm.get_account(&asset).unwrap();
+        assert_eq!(account.owner, airbag::ID);
+        assert_eq!(account.data.len(), ASSET_LEN);
+        assert!(
+            account.lamports >= lamports.max(svm.minimum_balance_for_rent_exemption(ASSET_LEN))
+        );
+    }
+}
+
+#[test]
+fn asset_ids_have_fixed_oracle_and_demo_kinds() {
+    for (id, kind) in [
+        (0, 1),
+        (1, 1),
+        (2, 1),
+        (3, 0),
+        (4, 0),
+        (4, 1),
+        (255, 0),
+        (255, 1),
+    ] {
+        let (mut svm, payer, admin, _, config) = setup_config();
+        let mut args = demo_asset(id);
+        args.kind = kind;
+        if kind == 0 {
+            args.pyth_account = Pubkey::new_unique();
+            args.pyth_owner = Pubkey::new_unique();
+            args.pyth_feed_id = [1; 32];
+            args.chainlink_account = Pubkey::new_unique();
+            args.chainlink_owner = Pubkey::new_unique();
+        }
+        let result = send_transaction(
+            &mut svm,
+            &payer,
+            &[add_asset_instruction(
+                admin.pubkey(),
+                config,
+                asset_pda(id),
+                &args,
+            )],
+            &[&admin],
+        );
+        assert_eq!(
+            result.transaction_error,
+            Some(solana_sdk::transaction::TransactionError::InstructionError(
+                0,
+                solana_sdk::instruction::InstructionError::InvalidInstructionData
+            )),
+            "id={id} kind={kind}: {:?}",
+            result.logs
+        );
+        assert!(svm.get_account(&asset_pda(id)).is_none());
+    }
 }
 
 fn read_u16(data: &[u8], offset: usize) -> u16 {

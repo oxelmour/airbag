@@ -152,6 +152,9 @@ pub fn observe(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     if !keeper.is_signer() {
         return Err(ProgramError::MissingRequiredSignature);
     }
+    if config_account.is_writable() {
+        return Err(ProgramError::InvalidAccountData);
+    }
     let config = load_config(config_account)?;
     if keeper.address() != &config.keeper {
         return Err(AirbagError::UnauthorizedKeeper.into());
@@ -163,6 +166,12 @@ pub fn observe(accounts: &[AccountView], data: &[u8]) -> ProgramResult {
     let mut appended = false;
     for group in rest.as_chunks::<4>().0 {
         let [asset_account, tape_account, pyth_account, chainlink_account] = group;
+        if asset_account.is_writable()
+            || pyth_account.is_writable()
+            || chainlink_account.is_writable()
+        {
+            return Err(ProgramError::InvalidAccountData);
+        }
         let asset = load_asset(asset_account)?;
         if asset.kind != ORACLE_KIND {
             if asset.kind != DEMO_KIND {

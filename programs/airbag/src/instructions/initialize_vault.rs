@@ -42,7 +42,12 @@ pub fn initialize_vault(accounts: &[AccountView], data: &[u8]) -> ProgramResult 
     if !admin.is_signer() {
         return Err(ProgramError::MissingRequiredSignature);
     }
-    if !admin.is_writable() || !vault_account.is_writable() || !token_account.is_writable() {
+    if !admin.is_writable()
+        || !vault_account.is_writable()
+        || !token_account.is_writable()
+        || config_account.is_writable()
+        || mint.is_writable()
+    {
         return Err(ProgramError::InvalidAccountData);
     }
     if !config_account.owned_by(&crate::ID) {
@@ -75,7 +80,7 @@ pub fn initialize_vault(accounts: &[AccountView], data: &[u8]) -> ProgramResult 
     }
     {
         let mint_data = mint.try_borrow()?;
-        if mint_data.len() != 82 || mint_data[45] != 1 {
+        if mint_data.len() != 82 || mint_data[44] != 6 || mint_data[45] != 1 {
             return Err(ProgramError::InvalidAccountData);
         }
     }

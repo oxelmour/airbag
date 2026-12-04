@@ -2,7 +2,11 @@
 
 Pinocchio on-chain skeleton for Airbag, wick insurance for Solana perp traders.
 `initialize_config` creates the `config` PDA with protocol authorities and bounded
-defaults. Insurance operations are not implemented yet. Instruction `0` remains a
+defaults. The payer must sign as the upgrade authority recorded in the canonical,
+loader-owned ProgramData account, supplied read-only after the System program.
+Admin, keeper, and demo authority must be nonzero. Config and Asset initialization
+accept pre-funded empty System-owned PDAs. Asset IDs 0–2 require oracle kind;
+ID 3 requires demo kind. Insurance operations are not implemented yet. Instruction `0` remains a
 stateless placeholder that emits an empty `PlaceholderEvent` via authenticated
 self-CPI; `228` is the internal event receiver. Ordinary instructions use a one-byte
 discriminator. Event CPI retains the template's eight-byte Anchor-compatible
@@ -24,7 +28,7 @@ been deployed and holds no funds.
 
 `initialize_vault(vault_id, mint)` (instruction discriminator `8`) is admin-only.
 Vault `0` is the main vault; vault `1` is the separate DEMO vault. It accepts any
-initialized standard SPL Token mint, with no address or decimal restriction
+initialized six-decimal standard SPL Token mint, with no address restriction
 (aUSDC on devnet). Token-2022 is not supported.
 
 Accounts, in order: admin (signer, writable, pays rent), Config, vault (writable),

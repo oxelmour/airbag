@@ -174,6 +174,16 @@ pub(super) fn observe_instruction(f: &Fixture) -> Instruction {
     )
 }
 
+#[test]
+fn observe_rejects_writable_config_asset_and_oracles() {
+    for index in [1, 2, 4, 5] {
+        let mut f = Fixture::new();
+        let mut ix = observe_instruction(&f);
+        ix.accounts[index].is_writable = true;
+        expect_failure(&mut f, ix, InstructionError::InvalidAccountData);
+    }
+}
+
 fn initialize_vault_instruction(f: &Fixture) -> Instruction {
     let mut data = vec![8, 1];
     data.extend_from_slice(f.mint.pubkey().as_ref());

@@ -4,7 +4,7 @@ Tests send public instructions through LiteSVM and assert exact errors and uncha
 
 | Instruction | Signer / writable | Owner / discriminator / PDA | Relationships / oracle identity | Role | Arithmetic / close |
 | --- | --- | --- | --- | --- | --- |
-| initialize_config | `config` + sweep in `config` | `config`: wrong address, existing owner/data | System program identity | Permissionless initialization | Fixed rent/space; no close |
+| initialize_config | `config` + sweep in `config` | `config`: wrong address, existing owner/data | System program identity; ProgramData address/owner/tag/length/authority/read-only checks | Upgrade authority signer from canonical loader-owned ProgramData; zero role keys rejected | Fixed rent/space; no close |
 | set_params, pause, unpause, set_keeper | `sweep::config_instructions_require_signatures_and_writable_mutation_targets` | `sweep::config_instructions_reject_wrong_owner_type_length_and_address`, `every_config_consumer_rejects_a_corrupted_stored_bump` | Config address and stored admin | `admin`, `sweep::keeper_cannot_change_params_rotate_keeper_add_assets_initialize_vaults_or_pause` | `admin`: parameter bounds; other operations assign fixed-width values; no close |
 | add_asset | Same config sweep | Same config sweep + `add_asset_rejects_invalid_pda_non_system_owner_and_existing_data` | `add_asset_rejects_invalid_oracle_configuration_and_invalid_system_program` | `assets` + keeper role sweep | Fixed rent/space; no close |
 | set_volatility | Same config sweep | Config sweep + `asset_consumers_reject_owner_discriminator_length_address_and_stored_bump` | Asset seeds and stored bump | `assets`, keeper role sweep | `assets`: clamp lower/upper limits; no close |
@@ -27,3 +27,12 @@ Discriminator checks apply to existing typed accounts. Initialization instead re
 Pause coverage combines existing paused trigger/expire/withdraw tests with the sweep's deposit/observe/volatility/admin checks and paused DEMO price/wick tests. Trigger and expire remain permissionless for admin, keeper and ordinary callers, subject to the same settlement conditions and fixed owner destination.
 
 `tests/buy_cover/invariant.rs` runs three fixed random seeds, 240 actions each (720 total). Every seed includes deposits, buys, triggers, expiries and withdrawals. Oracle fixture updates enter through `observe`; all vault and Cover state changes use public transactions. After each observation and action the test compares `vault.locked` with an independent ledger of open payouts, compares all asset/side locks, and checks locked value against SPL custody balance. It also checks premium additions, payout deductions, share redemption amounts and closed Cover removal.
+
+## F01 bootstrap and privilege hardening
+
+- `config::bootstrap_requires_upgrade_authority`, `bootstrap_validates_program_data_identity_metadata_and_readonly_privilege`, and `bootstrap_rejects_zero_authority_keys`: signer must match the canonical upgradeable loader ProgramData authority; reject wrong address/owner, truncated metadata, wrong state tag, absent/invalid authority option, writable ProgramData, and zero admin/keeper/demo keys.
+- `config::bootstrap_accepts_prefunded_config` and `assets::asset_creation_survives_prefunding`: initialization accepts underfunded and overfunded System-owned empty PDAs, tops up rent, and preserves excess lamports.
+- `assets::asset_ids_have_fixed_oracle_and_demo_kinds`: IDs 0–2 require oracle kind, ID 3 requires demo kind, and higher IDs are rejected. Existing asset creation tests cover all four valid mappings.
+- `vaults::rejects_nine_decimal_mints` and `rejects_writable_config_and_mint`: collateral mint requires six decimals and Config/mint must be read-only.
+- `buy_cover::sweep::observe_rejects_writable_config_asset_and_oracles`: Config, Asset, Pyth and Chainlink must be read-only; failures preserve every transaction account.
+- Deposit/withdraw event-authority validation tests now reject writable event authority accounts before token/share changes.

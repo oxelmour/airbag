@@ -164,6 +164,153 @@ fn config_pda() -> (Pubkey, u8) {
     Pubkey::find_program_address(&[b"config"], &airbag::ID)
 }
 
+#[test]
+fn bootstrap_requires_upgrade_authority() {
+    let mut svm = create_test_svm();
+    let payer = create_funded_payer(&mut svm);
+    common::set_upgrade_authority(&mut svm, Pubkey::new_unique());
+    let ix = initialize_config_instruction(
+        payer.pubkey(),
+        config_pda().0,
+        Pubkey::new_unique(),
+        Pubkey::new_unique(),
+        Pubkey::new_unique(),
+        true,
+    );
+    let result = send_transaction(&mut svm, &payer, &[ix], &[]);
+    assert_eq!(
+        result.transaction_error,
+        Some(TransactionError::InstructionError(
+            0,
+            InstructionError::Custom(2)
+        )),
+        "{:?}",
+        result.logs
+    );
+    assert!(svm.get_account(&config_pda().0).is_none());
+}
+
+#[test]
+fn bootstrap_rejects_zero_authority_keys() {
+    for index in 0..3 {
+        let mut svm = create_test_svm();
+        let payer = create_funded_payer(&mut svm);
+        let mut keys = [Pubkey::new_unique(); 3];
+        keys[index] = Pubkey::default();
+        let ix = initialize_config_instruction(
+            payer.pubkey(),
+            config_pda().0,
+            keys[0],
+            keys[1],
+            keys[2],
+            true,
+        );
+        let result = send_transaction(&mut svm, &payer, &[ix], &[]);
+        assert_eq!(
+            result.transaction_error,
+            Some(TransactionError::InstructionError(
+                0,
+                InstructionError::InvalidInstructionData
+            )),
+            "{:?}",
+            result.logs
+        );
+        assert!(svm.get_account(&config_pda().0).is_none());
+    }
+}
+
+#[test]
+fn bootstrap_accepts_prefunded_config() {
+    for lamports in [1, 10_000_000] {
+        let mut svm = create_test_svm();
+        let payer = create_funded_payer(&mut svm);
+        svm.set_account(
+            config_pda().0,
+            solana_sdk::account::Account {
+                lamports,
+                data: vec![],
+                owner: Pubkey::default(),
+                executable: false,
+                rent_epoch: 0,
+            },
+        )
+        .unwrap();
+        let ix = initialize_config_instruction(
+            payer.pubkey(),
+            config_pda().0,
+            Pubkey::new_unique(),
+            Pubkey::new_unique(),
+            Pubkey::new_unique(),
+            true,
+        );
+        let result = send_transaction(&mut svm, &payer, &[ix], &[]);
+        assert_eq!(result.transaction_error, None, "{:?}", result.logs);
+        let config = svm.get_account(&config_pda().0).unwrap();
+        assert_eq!(config.owner, airbag::ID);
+        assert_eq!(config.data.len(), CONFIG_LEN);
+        assert!(
+            config.lamports >= lamports.max(svm.minimum_balance_for_rent_exemption(CONFIG_LEN))
+        );
+    }
+}
+
+#[test]
+fn bootstrap_validates_program_data_identity_metadata_and_readonly_privilege() {
+    for case in 0..7 {
+        let mut svm = create_test_svm();
+        let payer = create_funded_payer(&mut svm);
+        let mut ix = initialize_config_instruction(
+            payer.pubkey(),
+            config_pda().0,
+            Pubkey::new_unique(),
+            Pubkey::new_unique(),
+            Pubkey::new_unique(),
+            true,
+        );
+        let key = common::program_data_address();
+        let mut account = svm.get_account(&key).unwrap();
+        let expected = match case {
+            0 => {
+                ix.accounts[3].pubkey = Pubkey::new_unique();
+                InstructionError::InvalidSeeds
+            }
+            1 => {
+                account.owner = Pubkey::default();
+                InstructionError::InvalidAccountOwner
+            }
+            2 => {
+                account.data.truncate(44);
+                InstructionError::InvalidAccountData
+            }
+            3 => {
+                account.data[..4].copy_from_slice(&2u32.to_le_bytes());
+                InstructionError::InvalidAccountData
+            }
+            4 => {
+                account.data[12] = 0;
+                InstructionError::Custom(2)
+            }
+            5 => {
+                account.data[12] = 2;
+                InstructionError::Custom(2)
+            }
+            _ => {
+                ix.accounts[3].is_writable = true;
+                InstructionError::InvalidAccountData
+            }
+        };
+        svm.set_account(key, account).unwrap();
+        let result = send_transaction(&mut svm, &payer, &[ix], &[]);
+        assert_eq!(
+            result.transaction_error,
+            Some(TransactionError::InstructionError(0, expected)),
+            "case {case}: {:?}",
+            result.logs
+        );
+        assert!(svm.get_account(&config_pda().0).is_none());
+    }
+}
+
 fn initialize_config_instruction(
     payer: Pubkey,
     config: Pubkey,
@@ -182,6 +329,7 @@ fn initialize_config_instruction(
             AccountMeta::new(payer, payer_is_signer),
             AccountMeta::new(config, false),
             AccountMeta::new_readonly(Pubkey::default(), false),
+            AccountMeta::new_readonly(common::program_data_address(), false),
         ],
         data,
     }
@@ -220,6 +368,7 @@ fn initialize_config_checks_writable_targets_owner_empty_data_and_system_program
     let mut svm = create_test_svm();
     let payer = create_funded_payer(&mut svm);
     let authority = create_funded_payer(&mut svm);
+    common::set_upgrade_authority(&mut svm, authority.pubkey());
     let config = config_pda().0;
     let valid = initialize_config_instruction(
         authority.pubkey(),

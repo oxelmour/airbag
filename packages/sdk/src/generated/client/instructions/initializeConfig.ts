@@ -53,6 +53,7 @@ export type InitializeConfigInstruction<
   TAccountPayer extends string | AccountMeta<string> = string,
   TAccountConfig extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> = string,
+  TAccountProgramData extends string | AccountMeta<string> = string,
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -65,6 +66,9 @@ export type InitializeConfigInstruction<
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
+      TAccountProgramData extends string
+        ? ReadonlyAccount<TAccountProgramData>
+        : TAccountProgramData,
       ...TRemainingAccounts,
     ]
   >;
@@ -117,10 +121,12 @@ export type InitializeConfigInput<
   TAccountPayer extends InstructionSignerInput = InstructionSignerInput,
   TAccountConfig extends InstructionAccountInput = InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput = InstructionAccountInput,
+  TAccountProgramData extends InstructionAccountInput = InstructionAccountInput,
 > = {
   payer: TAccountPayer;
   config: TAccountConfig;
   systemProgram: TAccountSystemProgram;
+  programData: TAccountProgramData;
   admin: InitializeConfigInstructionDataArgs["admin"];
   keeper: InitializeConfigInstructionDataArgs["keeper"];
   demoAuthority: InitializeConfigInstructionDataArgs["demoAuthority"];
@@ -130,9 +136,15 @@ export function getInitializeConfigInstruction<
   TAccountPayer extends InstructionSignerInput,
   TAccountConfig extends InstructionAccountInput,
   TAccountSystemProgram extends InstructionAccountInput,
+  TAccountProgramData extends InstructionAccountInput,
   TProgramAddress extends Address = typeof AIRBAG_PROGRAM_ADDRESS,
 >(
-  input: InitializeConfigInput<TAccountPayer, TAccountConfig, TAccountSystemProgram>,
+  input: InitializeConfigInput<
+    TAccountPayer,
+    TAccountConfig,
+    TAccountSystemProgram,
+    TAccountProgramData
+  >,
   config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } }
 ): InitializeConfigInstruction<
   TProgramAddress,
@@ -141,6 +153,10 @@ export function getInitializeConfigInstruction<
   ResolvedInstructionAccountMeta<
     TAccountSystemProgram,
     InstructionAccountInputAddress<TAccountSystemProgram>
+  >,
+  ResolvedInstructionAccountMeta<
+    TAccountProgramData,
+    InstructionAccountInputAddress<TAccountProgramData>
   >
 > {
   // Program address.
@@ -156,6 +172,7 @@ export function getInitializeConfigInstruction<
     payer: { value: input.payer ?? null, isSigner: true, isWritable: true },
     config: { value: input.config ?? null, isSigner: false, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isSigner: false, isWritable: false },
+    programData: { value: input.programData ?? null, isSigner: false, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -170,6 +187,7 @@ export function getInitializeConfigInstruction<
       getAccountMeta("payer", accounts.payer),
       getAccountMeta("config", accounts.config),
       getAccountMeta("systemProgram", accounts.systemProgram),
+      getAccountMeta("programData", accounts.programData),
     ],
     data: getInitializeConfigInstructionDataEncoder().encode(
       args as InitializeConfigInstructionDataArgs
@@ -182,6 +200,10 @@ export function getInitializeConfigInstruction<
     ResolvedInstructionAccountMeta<
       TAccountSystemProgram,
       InstructionAccountInputAddress<TAccountSystemProgram>
+    >,
+    ResolvedInstructionAccountMeta<
+      TAccountProgramData,
+      InstructionAccountInputAddress<TAccountProgramData>
     >
   >);
 }
@@ -195,6 +217,7 @@ export type ParsedInitializeConfigInstruction<
     payer: TAccountMetas[0];
     config: TAccountMetas[1];
     systemProgram: TAccountMetas[2];
+    programData: TAccountMetas[3];
   };
   data: InitializeConfigInstructionData;
 };
@@ -207,10 +230,10 @@ export function parseInitializeConfigInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>
 ): ParsedInitializeConfigInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 3) {
+  if (instruction.accounts.length < 4) {
     throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, {
       actualAccountMetas: instruction.accounts.length,
-      expectedAccountMetas: 3,
+      expectedAccountMetas: 4,
     });
   }
   let accountIndex = 0;
@@ -225,6 +248,7 @@ export function parseInitializeConfigInstruction<
       payer: getNextAccount(),
       config: getNextAccount(),
       systemProgram: getNextAccount(),
+      programData: getNextAccount(),
     },
     data: getInitializeConfigInstructionDataDecoder().decode(instruction.data),
   };

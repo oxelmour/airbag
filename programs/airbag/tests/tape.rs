@@ -448,6 +448,7 @@ fn setup() -> (litesvm::LiteSVM, Keypair, Keypair, Keypair, Pubkey) {
             AccountMeta::new(payer.pubkey(), true),
             AccountMeta::new(config, false),
             AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
+            AccountMeta::new_readonly(common::program_data_address(), false),
         ],
         data,
     };

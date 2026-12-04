@@ -435,6 +435,11 @@ fn validates_existing_position_discriminator_length_relationships_and_bump() {
 
 #[test]
 fn validates_cpi_programs_and_event_authority_before_depositing() {
+    assert_invalid(
+        true,
+        |_, ix| ix.accounts[7].is_writable = true,
+        InstructionError::InvalidAccountData,
+    );
     for index in [5, 6, 8] {
         assert_invalid(
             false,
@@ -659,6 +664,7 @@ impl Fixture {
                 AccountMeta::new(payer.pubkey(), true),
                 AccountMeta::new(config, false),
                 AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
+                AccountMeta::new_readonly(common::program_data_address(), false),
             ],
             data,
         };
