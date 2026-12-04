@@ -28,17 +28,63 @@ const OUT_DIR = join(
   "fixtures"
 );
 
+const PYTH_LEGACY_OWNER = "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ";
+const PYTH_CORE_OWNER = "rec2HHDDnjLfj4kE7VyEtFA1HPGQLK33259532cRyHp";
+const CHAINLINK_OWNER = "HEvSKofvBgfaexv23kMabbYqxasxU3mQ4ibBMEmJWHny";
+
 const ACCOUNTS = [
-  { oracle: "pyth", asset: "SOL", address: "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE" },
-  { oracle: "pyth", asset: "BTC", address: "APgzQGGdv2qCgBkX6aHVkrGePtBVDDg68GiqaM7rmtf5" },
-  { oracle: "pyth", asset: "ETH", address: "7odryi4WfoMFHtv2eubdMgP1pqQMmdiXSK1N2tqZ2nRH" },
-  { oracle: "chainlink", asset: "SOL", address: "99B2bTijsU6f1GCT73HmdR7HCFFjGMBcPZY6jZ96ynrR" },
-  { oracle: "chainlink", asset: "BTC", address: "6PxBx93S8x3tno1TsFZwT5VqP8drrRCbCXygEXYNkFJe" },
-  { oracle: "chainlink", asset: "ETH", address: "669U43LNHx7LsVj95uYksnhXUfWKDsdzVqev3V4Jpw3P" },
+  {
+    oracle: "pyth",
+    asset: "SOL",
+    address: "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+    owner: PYTH_LEGACY_OWNER,
+  },
+  {
+    oracle: "pyth",
+    asset: "BTC",
+    address: "APgzQGGdv2qCgBkX6aHVkrGePtBVDDg68GiqaM7rmtf5",
+    owner: PYTH_CORE_OWNER,
+  },
+  {
+    oracle: "pyth",
+    asset: "ETH",
+    address: "7odryi4WfoMFHtv2eubdMgP1pqQMmdiXSK1N2tqZ2nRH",
+    owner: PYTH_CORE_OWNER,
+  },
+  {
+    oracle: "chainlink",
+    asset: "SOL",
+    address: "99B2bTijsU6f1GCT73HmdR7HCFFjGMBcPZY6jZ96ynrR",
+    owner: CHAINLINK_OWNER,
+  },
+  {
+    oracle: "chainlink",
+    asset: "BTC",
+    address: "6PxBx93S8x3tno1TsFZwT5VqP8drrRCbCXygEXYNkFJe",
+    owner: CHAINLINK_OWNER,
+  },
+  {
+    oracle: "chainlink",
+    asset: "ETH",
+    address: "669U43LNHx7LsVj95uYksnhXUfWKDsdzVqev3V4Jpw3P",
+    owner: CHAINLINK_OWNER,
+  },
 ];
 
 // Plausible price bands (USD) used as a sanity check on the decoded reference.
 const BANDS = { SOL: [10, 1000], BTC: [10000, 500000], ETH: [500, 50000] };
+
+// Same owner/discriminator and minimum serialized lengths as the program parser.
+const LAYOUTS = {
+  pyth: {
+    discriminator: Buffer.from([34, 241, 35, 99, 157, 126, 244, 205]),
+    minimumLength: 133,
+  },
+  chainlink: {
+    discriminator: Buffer.from([0x60, 0xb3, 0x45, 0x42, 0x80, 0x81, 0x49, 0x75]),
+    minimumLength: 248,
+  },
+};
 
 // Format a scaled integer as a decimal string: value * 10^exponent.
 function toDecimalString(value, exponent) {
@@ -133,6 +179,15 @@ async function main() {
   for (const account of ACCOUNTS) {
     const value = await fetchAccount(account.address);
     const data = Buffer.from(value.data[0], "base64");
+    const layout = LAYOUTS[account.oracle];
+    if (value.owner !== account.owner) throw new Error(`Invalid ${account.oracle} owner`);
+    if (!data.subarray(0, 8).equals(layout.discriminator)) {
+      throw new Error(`Invalid ${account.oracle} discriminator`);
+    }
+    if (data.length < layout.minimumLength) throw new Error(`Truncated ${account.oracle} account`);
+    if (account.oracle === "pyth" && data[40] !== 1) {
+      throw new Error("Pyth account is not fully verified");
+    }
     const reference = account.oracle === "pyth" ? decodePyth(data) : decodeChainlink(data);
     const price = Number(reference.price_decimal);
     const [low, high] = BANDS[account.asset];

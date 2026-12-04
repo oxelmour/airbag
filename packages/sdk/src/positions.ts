@@ -32,8 +32,8 @@ export interface Position {
   size: number;
   /** Average entry price in USD. */
   entry: number;
-  /** Collateral locked in the position, in USD. */
-  margin: number;
+  /** Collateral locked in the position, in USD; null when not attributable. */
+  margin: number | null;
   /** Liquidation price in USD. */
   liqPrice: number;
   marginMode: MarginMode;
@@ -62,10 +62,16 @@ const usdMicroString = z.string().refine((v) => v.trim() !== "" && Number.isFini
 const jupiterPositionSchema = z.object({
   asset: z.string().min(1),
   side: z.enum(["long", "short"]),
-  sizeUsd: usdMicroString,
-  collateralUsd: usdMicroString,
-  entryPriceUsd: usdMicroString,
-  liquidationPriceUsd: usdMicroString,
+  sizeUsd: usdMicroString.refine((value) => toUsd(value) > 0, "size must be positive"),
+  collateralUsd: usdMicroString.refine(
+    (value) => toUsd(value) >= 0,
+    "collateral must be nonnegative"
+  ),
+  entryPriceUsd: usdMicroString.refine((value) => toUsd(value) > 0, "entry must be positive"),
+  liquidationPriceUsd: usdMicroString.refine(
+    (value) => toUsd(value) > 0,
+    "liquidation price must be positive"
+  ),
   // The mapping only needs the fields above. The rest are validated
   // loosely and unknown fields are ignored (zod strips them by default).
   assetMint: z.string().optional(),
@@ -98,17 +104,12 @@ function toUsd(micro: string): number {
   return Number(micro) / USD_MICRO;
 }
 
-function mapJupiterPosition(raw: z.infer<typeof jupiterPositionSchema>): Position | null {
-  const size = toUsd(raw.sizeUsd);
-  // sizeUsd 0 means a closed position. The endpoint only returns open
-  // positions unless includeClosedPositions is set, so skip any that
-  // slip through instead of reporting a zero-size position.
-  if (!Number.isFinite(size) || size <= 0) return null;
+function mapJupiterPosition(raw: z.infer<typeof jupiterPositionSchema>): Position {
   return {
     venue: "jupiter",
     asset: raw.asset,
     side: raw.side,
-    size,
+    size: toUsd(raw.sizeUsd),
     entry: toUsd(raw.entryPriceUsd),
     margin: toUsd(raw.collateralUsd),
     liqPrice: toUsd(raw.liquidationPriceUsd),
@@ -135,27 +136,34 @@ export async function fetchJupiterPositions(
   // Race against a timeout instead of relying on the abort signal alone,
   // so a fetch implementation that ignores the signal still times out.
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
   });
   try {
-    const res = await Promise.race([fetchFn(url, { signal: controller.signal }), timeout]);
-    if (!res.ok) {
-      return {
-        venue: "jupiter",
-        error: `Jupiter responded with HTTP ${res.status}`,
-      };
-    }
-    const parsed = jupiterPositionsResponseSchema.safeParse(await res.json());
-    if (!parsed.success) {
-      return {
-        venue: "jupiter",
-        error: `Jupiter response failed validation: ${parsed.error.message}`,
-      };
-    }
-    const positions = parsed.data.dataList
-      .map(mapJupiterPosition)
-      .filter((p): p is Position => p !== null);
-    return { venue: "jupiter", positions };
+    return await Promise.race([
+      (async (): Promise<FetchPositionsResult<"jupiter">> => {
+        const res = await fetchFn(url, { signal: controller.signal });
+        controller.signal.throwIfAborted();
+        if (!res.ok) {
+          return {
+            venue: "jupiter",
+            error: `Jupiter responded with HTTP ${res.status}`,
+          };
+        }
+        const parsed = jupiterPositionsResponseSchema.safeParse(await res.json());
+        if (!parsed.success) {
+          return {
+            venue: "jupiter",
+            error: `Jupiter response failed validation: ${parsed.error.message}`,
+          };
+        }
+        const positions = parsed.data.dataList.map(mapJupiterPosition);
+        return { venue: "jupiter", positions };
+      })(),
+      timeout,
+    ]);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { venue: "jupiter", error: `Jupiter request failed: ${message}` };

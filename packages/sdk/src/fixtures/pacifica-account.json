@@ -1,5 +1,26 @@
 {
-  "_fixture": "Recorded response shape from the documented T32 account endpoint on 2026-12-03; synthetic success/data envelope, not fetched live (offline VM). Account risk fields were not documented, so data is an opaque object; cross liquidation prices use the documented positions liquidation_price field.",
   "success": true,
-  "data": {}
+  "data": {
+    "balance": "34484.663529",
+    "fee_level": 0,
+    "maker_fee": "0.00015",
+    "taker_fee": "0.0004",
+    "account_equity": "40090.778944",
+    "cross_account_equity": "34485.264368",
+    "spot_market_value": "0",
+    "spot_collateral": "0",
+    "available_to_spend": "34477.266656",
+    "available_to_withdraw": "34469.281976",
+    "pending_balance": "0",
+    "pending_interest": "0",
+    "total_margin_used": "4803.112371",
+    "cross_mmr": "2.749953",
+    "positions_count": 3,
+    "orders_count": 4,
+    "stop_orders_count": 0,
+    "spot_balances": [],
+    "updated_at": 1796403351209
+  },
+  "error": null,
+  "code": null
 }

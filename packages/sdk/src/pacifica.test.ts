@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import accountFixture from "./fixtures/pacifica-account.json";
 import fixture from "./fixtures/pacifica-positions.json";
+import provenance from "./fixtures/pacifica-provenance.json";
 import {
   PACIFICA_ACCOUNT_URL,
   PACIFICA_LIQ_PRICE_SOURCE,
@@ -10,9 +11,7 @@ import {
   fetchPacificaPositions,
 } from "./index.js";
 
-// Offline shapes built from the documented fields, not live API captures.
-// Provenance and assumptions are recorded in each JSON fixture's _fixture.
-const WALLET = "11111111111111111111111111111111";
+const WALLET = new URL(provenance.positions_url).searchParams.get("account")!;
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -45,56 +44,43 @@ describe("fetchPacificaPositions with documented response fixtures", () => {
       positions: [
         {
           venue: "pacifica",
-          asset: "SOL",
-          side: "long",
-          size: 1500,
-          entry: 150,
-          margin: 300,
-          liqPrice: 121.5,
-          marginMode: "isolated",
-          liqPriceSource: PACIFICA_LIQ_PRICE_SOURCE,
-          covered: true,
-        },
-        {
-          venue: "pacifica",
-          asset: "BTC",
+          asset: "SP500",
           side: "short",
-          size: 1900,
-          entry: 95000,
-          margin: 400,
-          liqPrice: 113500.25,
+          size: expect.closeTo(110.59896, 8),
+          entry: 7373.264,
+          margin: 0,
+          liqPrice: 2250098.373252,
           marginMode: "cross",
           liqPriceSource: PACIFICA_LIQ_PRICE_SOURCE,
-          covered: true,
+          covered: false,
         },
         {
           venue: "pacifica",
-          asset: "ETH",
-          side: "long",
-          size: 4800,
-          entry: 3200,
-          margin: 600,
-          liqPrice: 2700.5,
-          marginMode: "cross",
-          liqPriceSource: PACIFICA_LIQ_PRICE_SOURCE,
-          covered: true,
-        },
-        {
-          venue: "pacifica",
-          asset: "DOGE",
+          asset: "USDJPY",
           side: "short",
-          size: 400,
-          entry: 0.4,
-          margin: 80,
-          liqPrice: 0.475,
+          size: expect.closeTo(8551.7680014, 8),
+          entry: 159.667065,
+          margin: 716.711619,
+          liqPrice: 171.335185,
           marginMode: "isolated",
           liqPriceSource: PACIFICA_LIQ_PRICE_SOURCE,
           covered: false,
         },
+        {
+          venue: "pacifica",
+          asset: "SOL",
+          side: "short",
+          size: expect.closeTo(20121.17735216, 8),
+          entry: 67.213981,
+          margin: 4078.403041,
+          liqPrice: 78.866071,
+          marginMode: "isolated",
+          liqPriceSource: PACIFICA_LIQ_PRICE_SOURCE,
+          covered: true,
+        },
       ],
     });
   });
-
   it("exposes the main-account visibility hint through the SDK entrypoint", () => {
     expect(PACIFICA_WALLET_HINT).toBe(
       "Only the main Pacifica account is visible without a signature."
@@ -113,15 +99,15 @@ describe("fetchPacificaPositions with documented response fixtures", () => {
     expect(result).toEqual({
       venue: "pacifica",
       positions: [
-        expect.objectContaining({ asset: "SOL", marginMode: "isolated" }),
-        expect.objectContaining({ asset: "DOGE", marginMode: "isolated", covered: false }),
+        expect.objectContaining({ asset: "USDJPY", marginMode: "isolated" }),
+        expect.objectContaining({ asset: "SOL", marginMode: "isolated", covered: true }),
       ],
     });
   });
 
   it.each([
     ["empty", []],
-    ["closed cross", [{ ...fixture.data[1], amount: "0" }]],
+    ["closed cross", [{ ...fixture.data[0], amount: "0" }]],
   ])("returns no positions for %s responses without requesting account data", async (_, data) => {
     const requests: string[] = [];
     const result = await fetchPacificaPositions(WALLET, {
@@ -142,6 +128,7 @@ describe("fetchPacificaPositions with documented response fixtures", () => {
           data: [
             {
               ...fixture.data[0],
+              isolated: true,
               amount: 0.5,
               entry_price: 150.25,
               margin: 12.5,
@@ -175,14 +162,14 @@ describe("fetchPacificaPositions with documented response fixtures", () => {
           input.toString().startsWith(PACIFICA_POSITIONS_URL)
             ? {
                 ...fixture,
-                data: [{ ...fixture.data[1], futureField: { nested: true } }],
+                data: [{ ...fixture.data[0], futureField: { nested: true } }],
               }
             : { ...accountFixture, data: { futureRiskField: "1000" } }
         ),
     });
     expect(result).toEqual({
       venue: "pacifica",
-      positions: [expect.objectContaining({ asset: "BTC", liqPrice: 113500.25 })],
+      positions: [expect.objectContaining({ asset: "SP500", liqPrice: 2250098.373252 })],
     });
   });
 

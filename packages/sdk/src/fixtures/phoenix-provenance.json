@@ -1,0 +1,19 @@
+{
+  "authority": "BdHBxJjFrR8Ra6wQfp3P5VyinXm7u2EcJ1CRwtN38BBA",
+  "sourceUrl": "https://perp-api.phoenix.trade/v1/trader/state/BdHBxJjFrR8Ra6wQfp3P5VyinXm7u2EcJ1CRwtN38BBA",
+  "slot": 477448094,
+  "discovery": {
+    "authorityWas": "transaction signer and Phoenix instruction account",
+    "rpcUrl": "https://api.mainnet-beta.solana.com",
+    "transactionSignature": "2TNnNx52LpP2sASp9PjicehBsmTDhe1Mwmv2sdz1mhwfHQEAqwJC84SjUts2xFcV6LHdY8eQK2et95LLrW3mBNfp",
+    "rpcMethod": "getTransaction",
+    "sourceUrl": "https://perp-api.phoenix.trade/v1/trades/SOL/fills?limit=1"
+  },
+  "documentation": [
+    "https://docs.phoenix.trade/api/trader/get-trader-state",
+    "https://docs.phoenix.trade/sdk/accounts",
+    "https://docs.phoenix.trade/api/exchange/get-market-fills"
+  ],
+  "capturedAt": "2026-12-04T16:53:47.4973566Z",
+  "notes": "Raw response body saved unchanged, except terminal Set-Content newline. Cross subaccount index 0; isolated subaccounts indices >0 per official accounts documentation. No transactions sent."
+}
