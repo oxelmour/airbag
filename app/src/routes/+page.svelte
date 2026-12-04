@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { cn } from "$lib/utils";
   import geist from "@fontsource/geist-sans/files/geist-sans-latin-400-normal.woff2?url";
   import geistMedium from "@fontsource/geist-sans/files/geist-sans-latin-500-normal.woff2?url";
   import geistMono from "@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2?url";
@@ -13,9 +13,6 @@
   const venues = [["Perps", "Jupiter"], ["Perps", "Pacifica"], ["Perps", "Phoenix"], ["Oracle", "Pyth"], ["Oracle", "Chainlink"], ["Devnet", "DEMO-SOL"]];
   const timeline = [["T+0:00", "Buy cover"], ["T+2:00", "Cover active"], ["T+2:10", "Simulate wick"], ["T+2:20", "Paid 60.00 aUSDC"]];
   let expanded = $state<string[]>([questions[0].question]);
-  onMount(() => {
-    if (matchMedia("(min-width: 768px)").matches) expanded = questions.map((q) => q.question);
-  });
 </script>
 
 <svelte:head>
@@ -98,7 +95,7 @@
 
     <section id="faq" class="section" aria-labelledby="faq-title"><div class="wrap faq-grid">
       <div class="faq-intro"><Tag>FAQ</Tag><h2 id="faq-title"><span>Questions,</span><span>answered.</span></h2><p class="lead">Short answers. The docs have the long ones.</p></div>
-      <div class="questions">{#each questions as question, i (question.question)}<div class="question"><h3><button aria-expanded={expanded.includes(question.question)} aria-controls={`answer-${i}`} onclick={() => expanded = expanded.includes(question.question) ? expanded.filter((q) => q !== question.question) : [...expanded, question.question]}><span class="question-number mono">{String(i + 1).padStart(3, "0")}</span><span>{question.question}</span><span class="question-sign" aria-hidden="true">{expanded.includes(question.question) ? "−" : "+"}</span></button></h3><p id={`answer-${i}`} hidden={!expanded.includes(question.question)}>{question.answer}</p></div>{/each}</div>
+      <div class="questions">{#each questions as question, i (question.question)}<div class="question"><h3><span class="question-heading"><span class="question-number mono">{String(i + 1).padStart(3, "0")}</span><span>{question.question}</span></span><button aria-expanded={expanded.includes(question.question)} aria-controls={`answer-${i}`} onclick={() => expanded = expanded.includes(question.question) ? expanded.filter((q) => q !== question.question) : [...expanded, question.question]}><span class="question-number mono">{String(i + 1).padStart(3, "0")}</span><span>{question.question}</span><span class="question-sign" aria-hidden="true">{expanded.includes(question.question) ? "−" : "+"}</span></button></h3><p id={`answer-${i}`} class={cn(!expanded.includes(question.question) && "collapsed")}>{question.answer}</p></div>{/each}</div>
       <aside class="glossary"><h3 class="micro">Four words to know</h3><dl>{#each glossary as [term, definition] (term)}<div><dt class="micro">{term}</dt><dd>{definition}</dd></div>{/each}</dl><p>Read how premiums, limits and triggers work in the program.</p><Button href={docsUrl}>Read the docs</Button></aside>
     </div></section>
 
@@ -229,7 +226,8 @@
   .questions { grid-column: 2; grid-row: 1 / span 2; }
   .question { border-top: 1px solid var(--color-border); padding: 24px 0; }
   .question h3 { font-size: 20px; letter-spacing: -.5px; }
-  .question button { display: grid; grid-template-columns: 103px 1fr 20px; gap: 12px; text-align: left; width: 100%; cursor: pointer; align-items: start; }
+  .question-heading { display: grid; grid-template-columns: 103px 1fr; gap: 12px; }
+  .question button { display: none; grid-template-columns: 103px 1fr 20px; gap: 12px; text-align: left; width: 100%; cursor: pointer; align-items: start; }
   .question-number { font-size: 12px; line-height: 26px; letter-spacing: 0; }
   .question p { margin: 8px 32px 0 115px; font-size: 14px; line-height: 1.45; }
   .glossary { background: var(--color-surface); padding: 16px; grid-column: 1; grid-row: 2; align-self: start; }
@@ -242,7 +240,6 @@
   .final-cta .section-header { margin-bottom: 0; }
   .final-cta .micro { margin-top: 24px; }
   .mobile-only { display: none; }
-  @media (min-width: 768px) { .question-sign { display: none; } }
   @media (min-width: 768px) and (max-width: 1100px) { h1 { font-size: 64px; } h2 { font-size: 44px; } .hero-panel { padding-right: 24px; } .market-table th, .market-table td { padding: 12px 8px; font-size: 12px; } .market-table thead th { font-size: 9px; } .demo-grid { gap: 24px; } .demo-panel-head .mono { font-size: 10px; } .vault-stats small { display: block; margin-left: 0; } }
   @media (max-width: 767px) {
     .wrap { padding-left: 18px; padding-right: 18px; }
@@ -341,9 +338,11 @@
     .questions { width: 100%; }
     .question { padding: 14px 0; }
     .question h3 { font-size: 16px; line-height: 1.4; letter-spacing: -.2px; }
-    .question button { grid-template-columns: 28px 1fr 14px; gap: 10px; }
+    .question-heading { display: none; }
+    .question button { display: grid; grid-template-columns: 28px 1fr 14px; gap: 10px; }
     .question-number { font-size: 10px; line-height: 22px; }
     .question p { margin: 10px 0 0; }
+    .question p.collapsed { display: none; }
     .glossary { width: 100%; }
     .glossary > p, .glossary :global(a) { display: none; }
     .final-cta .micro { font-size: 9px; }
