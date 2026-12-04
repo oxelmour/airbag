@@ -64,3 +64,6 @@ jobs:
 
       - name: Clippy
         run: cargo clippy -- -D warnings
+
+      - name: Check Rust formatting
+        run: cargo fmt --check
