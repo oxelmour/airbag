@@ -11,6 +11,17 @@ demo_keypair="${AIRBAG_DEMO_KEYPAIR_PATH:-${HOME}/.config/solana/airbag-demo.jso
 
 if [[ "${1:-start}" == stop ]]; then
   NO_DNA=1 surfpool stop --host 127.0.0.1 --port 8899
+  for _ in {1..10}; do
+    if ! pgrep -f '^surfpool start .*--port 8899 .*--daemon$' >/dev/null; then break; fi
+    sleep 1
+  done
+  if pgrep -f '^surfpool start .*--port 8899 .*--daemon$' >/dev/null; then
+    pkill -TERM -f '^surfpool start .*--port 8899 .*--daemon$'
+    sleep 1
+    if pgrep -f '^surfpool start .*--port 8899 .*--daemon$' >/dev/null; then
+      pkill -KILL -f '^surfpool start .*--port 8899 .*--daemon$'
+    fi
+  fi
   printf 'Surfpool stopped.\n'
   exit 0
 fi
@@ -49,6 +60,12 @@ if surfpool_healthy; then
 fi
 if curl --silent --max-time 2 "$rpc_url" >/dev/null; then
   printf 'RPC port 8899 is occupied by another server.\n' >&2
+  exit 1
+fi
+
+# A stopped RPC can leave its daemon alive; require cleanup before restart.
+if pgrep -f '^surfpool start .*--port 8899 .*--daemon$' >/dev/null; then
+  printf 'Surfpool daemon still exists; run scripts/surfpool-up.sh stop before starting.\n' >&2
   exit 1
 fi
 
