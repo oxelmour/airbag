@@ -1,5 +1,28 @@
 <script lang="ts">
-  import { isAddress } from "@solana/kit";
+  import {
+    address,
+    appendTransactionMessageInstructions,
+    compileTransaction,
+    createSolanaRpc,
+    createTransactionMessage,
+    getBase64EncodedWireTransaction,
+    isAddress,
+    pipe,
+    setTransactionMessageFeePayerSigner,
+    setTransactionMessageLifetimeUsingBlockhash,
+    signTransactionMessageWithSigners,
+  } from "@solana/kit";
+  import {
+    AIRBAG_PROGRAM_ADDRESS,
+    COVER_DISCRIMINATOR,
+    TOKEN_PROGRAM_ADDRESS,
+    findCoverPda,
+    findAssociatedTokenPda,
+    getBuyCoverInstruction,
+    getCoverDecoder,
+    getCreateAssociatedTokenIdempotentInstruction,
+    localnetDeployment,
+  } from "@airbag/sdk";
   import { onMount } from "svelte";
   import {
     defaultLimit,
@@ -24,8 +47,10 @@
   import * as Select from "$lib/components/ui/select";
   import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "$lib/components/ui/table";
   import PriceChart from "$lib/protect/PriceChart.svelte";
+  import { mapBuyCoverRejection } from "$lib/protect/buy-cover";
+  import { getWalletContext } from "$lib/solana/wallet-context";
   import { MARKETS, freshPrice, pollMarket, type Market, type MarketSnapshot } from "$lib/protect/market";
-  import { DEFAULT_PARAMETERS, WINDOWS, manualPosition, money, previewProtection, usd } from "$lib/protect/quote";
+  import { DEFAULT_PARAMETERS, WINDOWS, manualPosition, money, previewProtection, priceUnits, usd } from "$lib/protect/quote";
 
   let asset = $state<Market>("SOL");
   let side = $state<PositionSide>("long");
@@ -46,8 +71,22 @@
   let importing = $state(false);
   let snapshot = $state.raw<MarketSnapshot | null>(null);
   let pollingError = $state("");
+  let buying = $state(false);
+  let buyError = $state("");
+  let coverReceipt = $state<{
+    address: string;
+    signature: string;
+    asset: Market;
+    side: PositionSide;
+    premium: bigint;
+    payout: bigint;
+    expiryTs: bigint;
+  } | null>(null);
   let history = $state.raw<{ time: number; price: number }[]>([]);
   let now = $state(0);
+  const wallet = getWalletContext();
+  const rpc = createSolanaRpc("/api/rpc");
+  const systemProgram = address("11111111111111111111111111111111");
 
   const position = $derived(manualPosition(entry, leverage, side));
   const liquidation = $derived(selectedPosition?.liqPrice ?? position?.liquidation);
@@ -81,10 +120,21 @@
   const walletInvalid = $derived(
     Boolean(walletError) || (walletInput.trim() !== "" && !isAddress(walletInput.trim()))
   );
+  const buyUnavailable = $derived.by(() => {
+    if (!wallet.state.ready) return "Preparing the active wallet.";
+    if (!wallet.signer) return "The active wallet signer is unavailable.";
+    if (buying) return "Checking the transaction.";
+    if (!snapshot?.purchase) return "Validated on-chain program accounts are unavailable.";
+    if (!preview.quote || preview.errors.length) return "Resolve the quote requirements before buying.";
+    return "";
+  });
+  const canBuy = $derived(buyUnavailable === "");
 
   function changeAsset(value: string) {
     if (!(value in MARKETS)) return;
     asset = value as Market;
+    coverReceipt = null;
+    buyError = "";
     selectedPosition = null;
     entry = MARKETS[asset].entry;
     limitOverride = undefined;
@@ -239,6 +289,175 @@
   function age(published: number) {
     const seconds = now - published;
     return seconds < 0 ? "future-dated · invalid" : `${seconds}s ago${seconds > parameters.maxStalenessSecs ? " · stale" : ""}`;
+  }
+
+  function randomNonce() {
+    const words = crypto.getRandomValues(new Uint32Array(2));
+    return (BigInt(words[0]!) << 32n) | BigInt(words[1]!);
+  }
+
+  async function buyAirbag() {
+    const signer = wallet.signer;
+    const purchase = snapshot?.purchase;
+    const price = selectedPrice;
+    const quote = preview.quote;
+    if (!signer || !purchase || !price || !quote || preview.errors.length || buying) return;
+    const purchaseMarket = asset;
+    const purchaseIsDemo = isDemo;
+    const purchaseSide = side;
+    const purchaseLimit = limit;
+    const purchaseWindow = Number(selectedWindow);
+    const purchasePayout = BigInt(Math.round(payout * 1e6));
+
+    buying = true;
+    buyError = "";
+    coverReceipt = null;
+    try {
+      if (
+        purchase.asset.assetId !== MARKETS[purchaseMarket].id ||
+        purchase.vault.mint !== localnetDeployment.mint
+      ) {
+        throw new Error("The on-chain asset configuration does not match this market.");
+      }
+
+      const nonce = randomNonce();
+      const [cover] = await findCoverPda({ owner: signer.address, nonce });
+      const mint = address(purchase.vault.mint);
+      const [buyerTokenAccount] = await findAssociatedTokenPda({
+        owner: signer.address,
+        mint,
+        tokenProgram: TOKEN_PROGRAM_ADDRESS,
+      });
+      const vault = localnetDeployment.vaults.find(
+        (configured) => configured.vaultId === purchase.vault.vaultId
+      );
+      if (!vault || vault.vault !== purchase.vaultAddress) {
+        throw new Error("The on-chain vault configuration is unavailable.");
+      }
+
+      const instructions = [
+        getCreateAssociatedTokenIdempotentInstruction({
+          payer: signer,
+          ata: buyerTokenAccount,
+          owner: signer.address,
+          mint,
+        }),
+        getBuyCoverInstruction({
+          buyer: signer,
+          config: address(purchase.configAddress),
+          asset: address(purchase.assetAddress),
+          vault: address(purchase.vaultAddress),
+          cover,
+          buyerTokenAccount,
+          vaultTokenAccount: address(purchase.vault.tokenAccount),
+          pythAccount: purchaseIsDemo ? systemProgram : address(purchase.asset.pythAccount),
+          chainlinkAccount: purchaseIsDemo
+            ? systemProgram
+            : address(purchase.asset.chainlinkAccount),
+          priceTape: address(purchase.asset.tape),
+          systemProgram,
+          tokenProgram: TOKEN_PROGRAM_ADDRESS,
+          eventAuthority: address(localnetDeployment.eventAuthority),
+          airbagProgram: address(AIRBAG_PROGRAM_ADDRESS),
+          nonce,
+          side: purchaseSide === "long" ? 0 : 1,
+          limit: priceUnits(purchaseLimit ?? 0),
+          windowSecs: BigInt(purchaseWindow),
+          payout: purchasePayout,
+          maxPremium: (quote.premium * 101n + 99n) / 100n,
+        }),
+      ];
+      const buyInstructionIndex = instructions.length - 1;
+      const { value: lifetime } = await rpc
+        .getLatestBlockhash({ commitment: "confirmed" })
+        .send();
+      const message = pipe(
+        createTransactionMessage({ version: 0 }),
+        (transaction) => setTransactionMessageFeePayerSigner(signer, transaction),
+        (transaction) => setTransactionMessageLifetimeUsingBlockhash(lifetime, transaction),
+        (transaction) => appendTransactionMessageInstructions(instructions, transaction)
+      );
+
+      const simulation = await rpc
+        .simulateTransaction(getBase64EncodedWireTransaction(compileTransaction(message)), {
+          encoding: "base64",
+          commitment: "confirmed",
+          sigVerify: false,
+          replaceRecentBlockhash: true,
+        })
+        .send();
+      if (simulation.value.err) {
+        throw new Error(
+          mapBuyCoverRejection(simulation.value.err, buyInstructionIndex) ??
+            "The program rejected this cover. Check the price, limit, payout, and window."
+        );
+      }
+
+      const signed = await signTransactionMessageWithSigners(message);
+      const signature = await rpc
+        .sendTransaction(getBase64EncodedWireTransaction(signed), {
+          encoding: "base64",
+          preflightCommitment: "confirmed",
+        })
+        .send()
+        .catch((error: unknown) => {
+          const rejection = mapBuyCoverRejection(error, buyInstructionIndex, message);
+          if (rejection) throw new Error(rejection);
+          throw error;
+        });
+      let confirmed = false;
+      for (let attempt = 0; attempt < 120; attempt++) {
+        const status = (await rpc.getSignatureStatuses([signature]).send()).value[0];
+        if (status?.err) {
+          throw new Error(
+            mapBuyCoverRejection(status.err, buyInstructionIndex) ??
+              "The transaction failed. Refresh the quote and try again."
+          );
+        }
+        if (
+          status?.confirmationStatus === "confirmed" ||
+          status?.confirmationStatus === "finalized"
+        ) {
+          confirmed = true;
+          break;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+      }
+      if (!confirmed) {
+        throw new Error(`Transaction confirmation timed out. Check signature ${signature}.`);
+      }
+
+      const account = (
+        await rpc.getAccountInfo(cover, { encoding: "base64", commitment: "confirmed" }).send()
+      ).value;
+      if (!account || account.owner !== localnetDeployment.program || account.executable) {
+        throw new Error(`Transaction confirmed, but cover ${cover} is not visible yet.`);
+      }
+      const coverState = getCoverDecoder().decode(
+        Uint8Array.from(atob(account.data[0]), (character) => character.charCodeAt(0))
+      );
+      if (
+        coverState.discriminator !== COVER_DISCRIMINATOR ||
+        coverState.owner !== signer.address ||
+        coverState.assetId !== purchase.asset.assetId ||
+        coverState.vault !== purchase.vaultAddress
+      ) {
+        throw new Error(`Transaction confirmed, but cover ${cover} could not be verified.`);
+      }
+      coverReceipt = {
+        address: cover,
+        signature,
+        asset: purchaseMarket,
+        side: purchaseSide,
+        premium: coverState.premium,
+        payout: coverState.payout,
+        expiryTs: coverState.expiryTs,
+      };
+    } catch (error) {
+      buyError = error instanceof Error ? error.message : "Cover purchase failed.";
+    } finally {
+      buying = false;
+    }
   }
 </script>
 
@@ -475,9 +694,63 @@
           <div class="flex items-baseline justify-between gap-2 py-3"><span>Premium</span><output data-testid="premium" class="font-mono text-xl" aria-live="polite">{premium}</output></div>
         </div>
         <div class="flex flex-col gap-3 p-[18px]">
-          <Button variant="gold" disabled class="w-full md:w-full">Buy Airbag · {premium}</Button>
+          <Button
+            data-testid="buy-cover"
+            variant="gold"
+            disabled={!canBuy}
+            class="w-full md:w-full"
+            onclick={buyAirbag}
+          >
+            {buying ? "Checking and buying…" : `Buy Airbag · ${premium}`}
+          </Button>
+          {#if buyUnavailable && !buying}
+            <p class="text-xs text-muted" role="status">{buyUnavailable}</p>
+          {/if}
+          {#if buyError}
+            <p class="text-sm text-danger" role="alert">{buyError}</p>
+          {/if}
+          {#if coverReceipt}
+            <div class="flex flex-col gap-2 border border-border p-3" role="status">
+              <p class="font-mono text-xs uppercase">
+                Cover confirmed · {coverReceipt.asset} {coverReceipt.side}
+              </p>
+              <KeyValue label="Cover account">
+                <span class="break-all font-mono text-xs">{coverReceipt.address}</span>
+              </KeyValue>
+              <KeyValue label="Premium paid">{money(coverReceipt.premium)} aUSDC</KeyValue>
+              <KeyValue label="Payout">{money(coverReceipt.payout)} aUSDC</KeyValue>
+              <KeyValue label="Expires">
+                {new Date(Number(coverReceipt.expiryTs) * 1_000).toLocaleString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: "UTC",
+                  hour12: false,
+                })} UTC
+              </KeyValue>
+              <a class="text-sm underline" href="/app/airbags">View My Airbags</a>
+              <a
+                class="text-sm underline"
+                href={`https://solscan.io/account/${coverReceipt.address}?cluster=devnet`}
+                target="_blank"
+                rel="noreferrer"
+              >View on Solscan</a>
+              <a
+                class="break-all text-xs text-muted underline"
+                href={`https://solscan.io/tx/${coverReceipt.signature}?cluster=devnet`}
+                target="_blank"
+                rel="noreferrer"
+              >Transaction {coverReceipt.signature}</a>
+            </div>
+          {/if}
           <p class="text-xs leading-relaxed text-muted">Pays {money(BigInt(Math.round(payout * 1e6)))} aUSDC if {asset} touches {usd(limit)} during the {isDemo ? "5M" : WINDOWS.find((w) => w.value === selectedWindow)?.label} active window.</p>
-          <p class="text-xs text-muted">Buying lands in the next ticket (#40).</p>
+          <p class="text-xs text-muted">
+            {wallet.state.address
+              ? `Paying from ${wallet.state.address.slice(0, 4)}…${wallet.state.address.slice(-4)}.`
+              : "Preparing the active wallet."}
+            The transaction is simulated before it is sent.
+          </p>
         </div>
       </section>
 
