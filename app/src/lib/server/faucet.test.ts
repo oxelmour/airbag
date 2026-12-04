@@ -45,6 +45,23 @@ function options(overrides: Partial<Parameters<typeof handleFaucet>[0]> = {}) {
   } satisfies Parameters<typeof handleFaucet>[0];
 }
 
+function makeFaucetRedis() {
+  const reservations = new Map<string, string>();
+  return {
+    eval: async (script: string, keys: string[], args: (string | number)[]) => {
+      if (script.includes('redis.call("SET"')) {
+        if (keys.some((key) => reservations.has(key))) return [0, 3_600_000];
+        for (const key of keys) reservations.set(key, String(args[0]));
+        return [1, 0];
+      }
+      for (const key of keys) {
+        if (reservations.get(key) === String(args[0])) reservations.delete(key);
+      }
+      return 1;
+    },
+  };
+}
+
 describe("POST /api/faucet", () => {
   it("rejects an invalid wallet before external services are called", async () => {
     const verifyTurnstile = vi.fn(async () => true);
@@ -72,6 +89,69 @@ describe("POST /api/faucet", () => {
 
     expect(response.status).toBe(403);
     expect(transfer).not.toHaveBeenCalled();
+  });
+
+  it("does not reserve a wallet for rejected Turnstile, so a later valid claim can pass", async () => {
+    const rateLimiter = createFaucetRateLimiter(makeFaucetRedis());
+    const transfer = vi.fn(async () => ({
+      signature: "signature",
+      usdcAmount: 1_000,
+      solAmount: 0.01,
+      sponsoredFees: false,
+    }));
+    const verifyTurnstile = async (token: string) => token === "valid-token";
+
+    const rejected = await handleFaucet(
+      options({ request: request(WALLET, "invalid-token"), rateLimiter, verifyTurnstile, transfer })
+    );
+    const accepted = await handleFaucet(
+      options({
+        request: request(WALLET, "valid-token"),
+        clientIp: "192.0.2.2",
+        rateLimiter,
+        verifyTurnstile,
+        transfer,
+      })
+    );
+
+    expect(rejected.status).toBe(403);
+    expect(accepted.status).toBe(200);
+    expect(transfer).toHaveBeenCalledOnce();
+  });
+
+  it("allows only one parallel verified claim for a wallet", async () => {
+    const rateLimiter = createFaucetRateLimiter(makeFaucetRedis());
+    const transfer = vi.fn(async () => ({
+      signature: "signature",
+      usdcAmount: 1_000,
+      solAmount: 0.01,
+      sponsoredFees: false,
+    }));
+
+    const responses = await Promise.all([
+      handleFaucet(options({ rateLimiter, transfer })),
+      handleFaucet(options({ clientIp: "192.0.2.2", rateLimiter, transfer })),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 429]);
+    expect(transfer).toHaveBeenCalledOnce();
+  });
+
+  it("releases the reservation when a transfer fails so the wallet can retry", async () => {
+    const rateLimiter = createFaucetRateLimiter(makeFaucetRedis());
+    const transfer = vi.fn().mockRejectedValueOnce(new Error("RPC unavailable")).mockResolvedValue({
+      signature: "signature",
+      usdcAmount: 1_000,
+      solAmount: 0.01,
+      sponsoredFees: false,
+    });
+
+    const failed = await handleFaucet(options({ rateLimiter, transfer }));
+    const retried = await handleFaucet(options({ rateLimiter, transfer }));
+
+    expect(failed.status).toBe(502);
+    expect(retried.status).toBe(200);
+    expect(transfer).toHaveBeenCalledTimes(2);
   });
 
   it("verifies the token server-side with Cloudflare's siteverify endpoint", async () => {

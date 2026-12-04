@@ -15,7 +15,7 @@ describe("faucet rate limiter", () => {
     };
     const limiter = createFaucetRateLimiter(redis);
 
-    expect(await limiter.limit("192.0.2.1", "wallet-a")).toEqual({ allowed: true });
+    expect(await limiter.limit("192.0.2.1", "wallet-a")).toMatchObject({ allowed: true });
     expect(await limiter.limit("192.0.2.1", "wallet-b")).toEqual({
       allowed: false,
       retryAfterSeconds: 3600,

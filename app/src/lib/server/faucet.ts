@@ -70,10 +70,20 @@ export async function handleFaucet(options: {
   const secret =
     options.turnstileSecret ?? (options.development ? DEV_TURNSTILE_SECRET : undefined);
   if (!secret) return jsonResponse({ error: "Faucet verification is not configured." }, 503);
+
+  let verified: boolean;
+  try {
+    verified = await options.verifyTurnstile(body.turnstileToken, secret, options.clientIp);
+  } catch {
+    return jsonResponse({ error: "Turnstile verification is unavailable." }, 503);
+  }
+  if (!verified) return jsonResponse({ error: "Turnstile verification failed." }, 403);
+
   if (!options.rateLimiter && !options.development) {
     return jsonResponse({ error: "Faucet rate limiting is not configured." }, 503);
   }
 
+  let releaseReservation: (() => Promise<void>) | undefined;
   if (options.rateLimiter) {
     try {
       const decision = await options.rateLimiter.limit(options.clientIp, body.wallet);
@@ -87,6 +97,7 @@ export async function handleFaucet(options: {
           }
         );
       }
+      releaseReservation = decision.release;
     } catch {
       return jsonResponse({ error: "Faucet rate limiting is unavailable." }, 503);
     }
@@ -96,17 +107,19 @@ export async function handleFaucet(options: {
     );
   }
 
-  let verified: boolean;
-  try {
-    verified = await options.verifyTurnstile(body.turnstileToken, secret, options.clientIp);
-  } catch {
-    return jsonResponse({ error: "Turnstile verification is unavailable." }, 503);
-  }
-  if (!verified) return jsonResponse({ error: "Turnstile verification failed." }, 403);
-
   try {
     return jsonResponse(await options.transfer(body.wallet), 200);
   } catch {
+    if (releaseReservation) {
+      try {
+        await releaseReservation();
+      } catch {
+        return jsonResponse(
+          { error: "Faucet transfer failed; retry reservation could not be released." },
+          503
+        );
+      }
+    }
     return jsonResponse({ error: "Faucet transfer failed." }, 502);
   }
 }
