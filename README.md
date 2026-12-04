@@ -52,3 +52,27 @@ Public addresses live in `deployments/localnet.json` (or
 The SDK exports `localnetDeployment` for app/keeper consumers. Commit the public
 manifest after bootstrapping a new cluster; no faucet or keeper wiring is
 included here.
+
+## Local smoke test
+
+After bootstrap, run `pnpm smoke` (or set `SOLANA_RPC_URL` explicitly). It only
+accepts loopback endpoints and rejects mainnet by genesis hash. Reuse the running
+Surfpool instance; do not run smoke tests concurrently with other demo activity.
+
+Each run creates a buyer in memory, airdrops local SOL, and funds 100 aUSDC by
+transferring from the deployer's token account or minting. The mint signer comes
+from `MINT_AUTHORITY_KEYPAIR` (default `~/.config/solana/id.json`); it must match
+the mint's current authority. The deployer pays transaction fees, and the demo
+authority uses `AIRBAG_DEMO_KEYPAIR_PATH`, as above.
+
+The script buys a 300-second DEMO long cover 2% below the demo price, jumps past
+activation with `surfnet_timeTravel`, simulates a wick, and triggers a 10 aUSDC
+payout. A second cover expires without a touch. Assertions check payout, account
+closure, returned rent, retained premiums, released locks, and unchanged main
+vault data and tokens. Transaction signatures and a JSON summary use token base
+units (6 decimals) and lamports; exit 0 means every assertion passed.
+
+Time travel advances the shared local clock. Successful runs consume 9.8 aUSDC
+of demo liquidity at the default volatility and retain funded buyer accounts;
+interrupted runs can leave covers locked until triggered or expired. No keys or
+RPC endpoints are printed, and this command never targets devnet.

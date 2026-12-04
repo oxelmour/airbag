@@ -9,7 +9,8 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
-    "bootstrap": "pnpm --filter @airbag/sdk exec tsx src/bootstrap-cli.ts"
+    "bootstrap": "pnpm --filter @airbag/sdk exec tsx src/bootstrap-cli.ts",
+    "smoke": "pnpm --filter @airbag/sdk exec tsx src/smoke-cli.ts"
   },
   "devDependencies": {
     "prettier": "^3.6.2",
