@@ -5,13 +5,19 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev": "wrangler dev --local"
   },
   "dependencies": {
-    "@airbag/sdk": "workspace:*"
+    "@airbag/sdk": "workspace:*",
+    "@solana-program/token": "0.18.0",
+    "@solana/kit": "8.5.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261202.1",
+    "@types/node": "24.19.4",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "wrangler": "4.171.0"
   }
 }
