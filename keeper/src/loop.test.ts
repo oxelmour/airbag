@@ -85,6 +85,7 @@ it("observes a covered asset from an RPC snapshot and retries on a later tick af
     })
   );
   const wires: string[] = [];
+  const sample = vi.fn(() => 4000);
   vi.stubGlobal(
     "fetch",
     vi.fn(async (_url, init) => {
@@ -117,6 +118,20 @@ it("observes a covered asset from an RPC snapshot and retries on a later tick af
             value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1000 },
           };
           break;
+        case "getSignatureStatuses":
+          result = {
+            context: { slot: 1 },
+            value: [
+              {
+                err: null,
+                confirmationStatus: "confirmed",
+                confirmations: 1,
+                slot: 1,
+                status: { Ok: null },
+              },
+            ],
+          };
+          break;
         case "sendTransaction":
           wires.push(request.params[0]);
           if (wires.length === 1)
@@ -135,11 +150,26 @@ it("observes a covered asset from an RPC snapshot and retries on a later tick af
   );
   const cache = { get: () => undefined, put: () => {} };
   for (let i = 0; i < 2; i++)
-    await runTick("http://localhost:8899", keeper, deployment, cache, () => {});
-  expect(wires).toHaveLength(2);
-  const transaction = getTransactionDecoder().decode(Buffer.from(wires[1], "base64"));
+    await runTick("http://localhost:8899", keeper, deployment, cache, () => {}, {
+      record: sample,
+      submitted: () => {},
+    });
+  expect(sample).toHaveBeenCalledWith(
+    expect.objectContaining({ assetId: 0 }),
+    expect.any(Number),
+    1796259400
+  );
+  expect(wires).toHaveLength(4);
+  const transaction = getTransactionDecoder().decode(Buffer.from(wires[2], "base64"));
   const message = getCompiledTransactionMessageDecoder().decode(transaction.messageBytes);
   if (message.version !== 0) throw new Error("Expected Surfpool v0 transaction");
   expect(Array.from(message.instructions[0].data!)).toEqual([12]);
   expect(message.staticAccounts[0]).toBe(keeper.address);
+  const update = getCompiledTransactionMessageDecoder().decode(
+    getTransactionDecoder().decode(Buffer.from(wires[3], "base64")).messageBytes
+  );
+  if (update.version !== 0) throw new Error("Expected Surfpool v0 transaction");
+  expect(Array.from(update.instructions[0].data!)).toEqual([7, 160, 15]);
+  expect(update.staticAccounts).toContain(deployment.assets[0].asset);
+  expect(update.staticAccounts).toContain(deployment.config);
 });

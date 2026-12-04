@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { address } from "@solana/kit";
 import { localnetDeployment, getPriceTapeEncoder } from "@airbag/sdk";
-import { decodeTape, decodeFeed } from "./accounts.js";
+import { decodeTape, decodeFeed, samplePrice } from "./accounts.js";
 
 const program = address(localnetDeployment.program);
 describe("keeper account decoding", () => {
@@ -49,6 +49,22 @@ describe("keeper account decoding", () => {
       expect(decodeFeed({ owner: fixture.owner, data }, asset, source).publishTime).toBe(
         1796259362n + (source === "chainlink" ? 4n : 0n)
       );
+      expect(
+        samplePrice(
+          { owner: fixture.owner, data },
+          asset as Parameters<typeof samplePrice>[1],
+          source,
+          1796259400
+        )
+      ).toBeGreaterThan(0);
+      expect(
+        samplePrice(
+          { owner: fixture.owner, data },
+          asset as Parameters<typeof samplePrice>[1],
+          source,
+          1796260000
+        )
+      ).toBeNull();
       expect(() => decodeFeed({ owner: program, data }, asset, source)).toThrow();
     }
   });

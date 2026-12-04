@@ -73,6 +73,22 @@ if [[ "$ready" != true ]]; then
   exit 1
 fi
 
+# Refresh forked oracle accounts on access instead of retaining the initial clone.
+for oracle in \
+  7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE \
+  APgzQGGdv2qCgBkX6aHVkrGePtBVDDg68GiqaM7rmtf5 \
+  7odryi4WfoMFHtv2eubdMgP1pqQMmdiXSK1N2tqZ2nRH \
+  99B2bTijsU6f1GCT73HmdR7HCFFjGMBcPZY6jZ96ynrR \
+  6PxBx93S8x3tno1TsFZwT5VqP8drrRCbCXygEXYNkFJe \
+  669U43LNHx7LsVj95uYksnhXUfWKDsdzVqev3V4Jpw3P; do
+  response=$(rpc_call \
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"surfnet_streamAccount\",\"params\":[\"$oracle\"]}")
+  if [[ "$response" == *\"error\"* ]]; then
+    printf 'Oracle streaming registration failed.\n' >&2
+    exit 1
+  fi
+done
+
 # The program keypair's address must remain unallocated until deployment.
 for keypair_path in "$authority_keypair" "$keeper_keypair" "$demo_keypair"; do
   if ! balance=$(solana balance --lamports "$keypair_path" --url "$rpc_url" 2>/dev/null | awk '{print $1}'); then

@@ -14,8 +14,15 @@ import {
   type Base64EncodedBytes,
   type Signature,
 } from "@solana/kit";
-import { localnetDeployment, findCoverPda } from "@airbag/sdk";
-import { decodeAsset, decodeTape, decodeCover, decodeFeed, type AccountBytes } from "./accounts.js";
+import { localnetDeployment, findCoverPda, getSetVolatilityInstruction } from "@airbag/sdk";
+import {
+  decodeAsset,
+  decodeTape,
+  decodeCover,
+  decodeFeed,
+  samplePrice,
+  type AccountBytes,
+} from "./accounts.js";
 import { decideTick } from "./decide-tick.js";
 import { buildAction, purchaseNonce, type Deployment } from "./transactions.js";
 
@@ -30,7 +37,11 @@ export async function runTick(
   keeper: TransactionSigner,
   deployment: Deployment,
   nonceCache: { get(key: string): string | undefined; put(key: string, nonce: string): void },
-  recordHealth: (feeds: FeedHealth[], chainTime: number) => void
+  recordHealth: (feeds: FeedHealth[], chainTime: number) => void,
+  volatility?: {
+    record(asset: ReturnType<typeof decodeAsset>, price: number | null, now: number): number | null;
+    submitted(assetId: number, now: number): void;
+  }
 ) {
   const rpc = createSolanaRpc(rpcUrl);
   const program = address(deployment.program);
@@ -84,6 +95,20 @@ export async function runTick(
     }),
     Number(now)
   );
+  const updates: { type: "setVolatility"; assetId: number; volBps: number }[] = [];
+  for (const [i, asset] of assets.filter((a) => a.kind === 0).entries()) {
+    let price: number | null = null;
+    for (const [j, source] of (["pyth", "chainlink"] as const).entries()) {
+      try {
+        price = samplePrice(accounts[assets.length + i * 2 + j], asset, source, Number(now));
+        if (price !== null) break;
+      } catch {
+        /* Invalid feeds are already reported above. */
+      }
+    }
+    const volBps = volatility?.record(asset, price, Number(now));
+    if (volBps != null) updates.push({ type: "setVolatility", assetId: asset.assetId, volBps });
+  }
   const coverAccounts = await rpc
     .getProgramAccounts(program, {
       encoding: "base64",
@@ -100,7 +125,10 @@ export async function runTick(
       program
     ),
   }));
-  for (const action of decideTick({ now, feeds, tapes, covers: covers.map((c) => c.value) })) {
+  for (const action of [
+    ...decideTick({ now, feeds, tapes, covers: covers.map((c) => c.value) }),
+    ...updates,
+  ]) {
     try {
       let settlement: { address: Address; nonce: bigint } | undefined;
       if (action.type === "trigger" || action.type === "expire") {
@@ -151,7 +179,15 @@ export async function runTick(
         if (cached === undefined) throw new Error("Purchase history unavailable");
         settlement = { address: key, nonce: BigInt(cached) };
       }
-      const instruction = await buildAction(action, keeper, deployment, assets, settlement);
+      const instruction =
+        action.type === "setVolatility"
+          ? getSetVolatilityInstruction({
+              keeper,
+              config: address(deployment.config),
+              asset: address(deployment.assets.find((a) => a.assetId === action.assetId)!.asset),
+              volBps: action.volBps,
+            })
+          : await buildAction(action, keeper, deployment, assets, settlement);
       const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
       // shortcut: v0 matches Surfpool and the smoke script; upgrade when the local runtime supports v1.
       const message = pipe(
@@ -166,6 +202,14 @@ export async function runTick(
       const signature = await rpc
         .sendTransaction(wire, { encoding: "base64", preflightCommitment: "confirmed" })
         .send();
+      if (action.type === "setVolatility") {
+        const status = (await rpc.getSignatureStatuses([signature]).send()).value[0];
+        if (
+          !status?.err &&
+          (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized")
+        )
+          volatility?.submitted(action.assetId, Number(now));
+      }
       console.log(JSON.stringify({ event: "submitted", action: action.type, signature }));
     } catch {
       // RPC errors can embed endpoints and credentials. Retry from chain state next tick.

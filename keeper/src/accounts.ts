@@ -75,3 +75,25 @@ export function decodeFeed(
     confidence: data.getBigUint64(81, true),
   };
 }
+
+/** Validated, confidence-filtered oracle price in USD; stale feeds never become samples. */
+export function samplePrice(
+  account: AccountBytes,
+  asset: OracleAsset,
+  source: "pyth" | "chainlink",
+  now: number
+): number | null {
+  const feed = decodeFeed(account, asset, source);
+  if (Number(feed.publishTime) > now + 10 || now - Number(feed.publishTime) > 120) return null;
+  const data = new DataView(Uint8Array.from(account.data).buffer);
+  if (source === "pyth") {
+    if (feed.source !== "pyth" || feed.price <= 0n || feed.confidence * 10000n > feed.price * 200n)
+      return null;
+    const price = Number(feed.price) * 10 ** data.getInt32(89, true);
+    return Number.isFinite(price) && price > 0 ? price : null;
+  }
+  const low = data.getBigUint64(216, true);
+  const high = data.getBigInt64(224, true);
+  const price = Number((high << 64n) + low) / 10 ** data.getUint8(138);
+  return Number.isFinite(price) && price > 0 ? price : null;
+}
