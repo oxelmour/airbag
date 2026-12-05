@@ -207,6 +207,7 @@ describe("keeper index", () => {
     expect(getCoversByOwner(indexed, "alice")).toEqual([
       {
         address: "cover-a",
+        nonce: null,
         owner: "alice",
         asset: "SOL",
         side: 0,

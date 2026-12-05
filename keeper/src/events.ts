@@ -13,6 +13,7 @@ export type KeeperEvent =
       premium: bigint;
       startTs: bigint;
       expiryTs: bigint;
+      nonce?: string | null;
     }
   | {
       type: "coverTriggered";

@@ -1,9 +1,121 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { localnetDeployment } from "@airbag/sdk";
+import { localnetDeployment, getBuyCoverInstructionDataEncoder } from "@airbag/sdk";
+import { getBase58Decoder } from "@solana/kit";
+import { applyEvents, emptyIndexState, getCoversByOwner } from "./indexer.js";
 import { pollEvents } from "./poll-events.js";
 import fixture from "./fixtures/local-events.json";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  { label: "top-level purchase", nonce: 1n, inner: false, loaded: false, expected: "1" },
+  {
+    label: "CPI purchase with loaded addresses",
+    nonce: 1n,
+    inner: true,
+    loaded: true,
+    expected: "1",
+  },
+  {
+    label: "nonce with a mismatched PDA",
+    nonce: 991337n,
+    inner: false,
+    loaded: false,
+    expected: null,
+  },
+  {
+    label: "missing purchase instruction",
+    nonce: 1n,
+    inner: false,
+    loaded: false,
+    expected: null,
+    missing: true,
+  },
+  {
+    label: "another program's instruction",
+    nonce: 1n,
+    inner: false,
+    loaded: false,
+    expected: null,
+    wrongProgram: true,
+  },
+])(
+  "indexes $label with nonce $expected",
+  async ({ nonce, inner, loaded, expected, missing, wrongProgram }) => {
+    const tx = fixture.transactions[1]!;
+    const owner = "5AsKtJr1RSZjcPZSSETYLnoRFrCNWy3gcJGzvra3xj7x";
+    const cover = "6NTsnjhGv15v73ZmFnCEFNd763nszNEHMgGraycbh3kM";
+    const data = getBase58Decoder().decode(
+      getBuyCoverInstructionDataEncoder().encode({
+        nonce,
+        side: 0,
+        limit: 147000000n,
+        windowSecs: 300n,
+        payout: 10000000n,
+        maxPremium: 1000000n,
+      })
+    );
+    const instruction = { programIdIndex: 0, accounts: [1, 0, 0, 0, 2], data };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, options: RequestInit) => {
+        const req = JSON.parse(String(options.body));
+        const result =
+          req.method === "getSignaturesForAddress"
+            ? [
+                {
+                  signature: tx.signature,
+                  slot: 1,
+                  err: null,
+                  memo: null,
+                  blockTime: 1,
+                  confirmationStatus: "confirmed",
+                },
+              ]
+            : {
+                slot: 1,
+                blockTime: 1,
+                version: 0,
+                transaction: {
+                  signatures: [tx.signature],
+                  message: {
+                    accountKeys: [
+                      wrongProgram ? owner : localnetDeployment.program,
+                      owner,
+                      ...(loaded ? [] : [cover]),
+                    ],
+                    header: {
+                      numRequiredSignatures: 1,
+                      numReadonlySignedAccounts: 0,
+                      numReadonlyUnsignedAccounts: 1,
+                    },
+                    instructions: inner || missing ? [] : [instruction],
+                    recentBlockhash: "1".repeat(32),
+                  },
+                },
+                meta: {
+                  err: null,
+                  fee: 0,
+                  preBalances: [],
+                  postBalances: [],
+                  logMessages: tx.logs,
+                  loadedAddresses: { writable: loaded ? [cover] : [], readonly: [] },
+                  innerInstructions: inner ? [{ index: 0, instructions: [instruction] }] : [],
+                },
+              };
+        return Response.json({ jsonrpc: "2.0", id: req.id, result });
+      })
+    );
+    let state = emptyIndexState();
+    await pollEvents("http://localhost:8899", localnetDeployment.program, {
+      cursor: () => undefined,
+      apply: (signature, events) => {
+        state = applyEvents(state, signature, events);
+      },
+    });
+    expect(getCoversByOwner(state, owner)[0]).toMatchObject({ address: cover, nonce: expected });
+  }
+);
 
 it("replays signatures oldest first, ignores failed transactions and retries missing ones", async () => {
   const signatures = ["3".repeat(88), "2".repeat(88), "1".repeat(88)];
