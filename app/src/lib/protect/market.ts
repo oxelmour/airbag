@@ -12,6 +12,7 @@ import {
   getConfigDecoder,
   getPriceTapeDecoder,
   getVaultDecoder,
+  localnetDeployment,
 } from "@airbag/sdk";
 import { getAddressDecoder } from "@solana/kit";
 import { DEFAULT_PARAMETERS, type Parameters } from "./quote";
@@ -69,6 +70,20 @@ export type MarketSnapshot = {
   volatilityOnChain: boolean;
   configOnChain: boolean;
   capacity?: { vaultValue: bigint; locked: bigint; lockedBySide: bigint[] };
+  purchase?: {
+    configAddress: string;
+    assetAddress: string;
+    asset: {
+      assetId: number;
+      kind: number;
+      vault: string;
+      pythAccount: string;
+      chainlinkAccount: string;
+      tape: string;
+    };
+    vaultAddress: string;
+    vault: { vaultId: number; mint: string; tokenAccount: string };
+  };
 };
 
 function bytes(
@@ -303,7 +318,35 @@ export async function readMarket(
         lockedBySide: vault.lockedByAssetSide[definition.id],
       };
     });
-  return { prices, parameters, volatilityOnChain: !!asset, configOnChain: !!config, capacity };
+  const purchase =
+    config && asset && vault && capacity && vault.mint === localnetDeployment.mint
+      ? {
+          configAddress,
+          assetAddress,
+          asset: {
+            assetId: asset.assetId,
+            kind: asset.kind,
+            vault: asset.vault,
+            pythAccount: asset.pythAccount,
+            chainlinkAccount: asset.chainlinkAccount,
+            tape: asset.tape,
+          },
+          vaultAddress,
+          vault: {
+            vaultId: vault.vaultId,
+            mint: vault.mint,
+            tokenAccount: vault.tokenAccount,
+          },
+        }
+      : undefined;
+  return {
+    prices,
+    parameters,
+    volatilityOnChain: !!asset,
+    configOnChain: !!config,
+    capacity,
+    purchase,
+  };
 }
 
 // Same freshness and tie-break rules as buy_cover::oracle_spot. Future prices are invalid.

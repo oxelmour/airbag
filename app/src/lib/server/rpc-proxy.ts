@@ -11,6 +11,7 @@ const ALLOWED_METHODS = new Set([
   "getTokenAccountsByOwner",
   "getLatestBlockhash",
   "getSignatureStatuses",
+  "getBlockHeight",
   "simulateTransaction",
   "sendTransaction",
   "getSlot",

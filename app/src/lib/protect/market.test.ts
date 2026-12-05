@@ -9,6 +9,7 @@ import {
   getConfigEncoder,
   getPriceTapeEncoder,
   getVaultEncoder,
+  localnetDeployment,
 } from "@airbag/sdk";
 import { address, getAddressEncoder } from "@solana/kit";
 import pythSol from "../../../../programs/airbag/tests/fixtures/pyth-sol.json";
@@ -112,7 +113,7 @@ async function mockMarket(market: Market = "SOL") {
     account(
       getVaultEncoder().encode({
         vaultId: market === "DEMO-SOL" ? 1 : 0,
-        mint: key,
+        mint: address(localnetDeployment.mint),
         tokenAccount: address(pythSol.address),
         totalShares: 100_000n,
         locked: 100_000_000n,
@@ -122,7 +123,7 @@ async function mockMarket(market: Market = "SOL") {
     )
   );
   const custody = new Uint8Array(165);
-  custody.set(getAddressEncoder().encode(key), 0);
+  custody.set(getAddressEncoder().encode(address(localnetDeployment.mint)), 0);
   custody.set(getAddressEncoder().encode(vaultPda), 32);
   new DataView(custody.buffer).setBigUint64(64, 100_000_000_000n, true);
   // Custody needs a unique address, not one of the oracle accounts.
@@ -157,6 +158,8 @@ describe("Protect RPC reads", () => {
       expect(result.parameters).toMatchObject({ volBps: 12_000, marginBps: 3_000 });
       expect(result.volatilityOnChain && result.configOnChain).toBe(true);
       expect(result.capacity?.vaultValue).toBe(100_000_000_000n);
+      expect(result.purchase?.asset.assetId).toBe(MARKETS[market].id);
+      expect(result.purchase?.vault.vaultId).toBe(0);
       expect(fetcher.mock.calls.every(([url]) => url === "/api/rpc")).toBe(true);
       const price = freshPrice(result.prices, NOW)!;
       const preview = previewProtection({
@@ -182,6 +185,7 @@ describe("Protect RPC reads", () => {
     expect(result.parameters).toEqual(DEFAULT_PARAMETERS);
     expect(result.configOnChain || result.volatilityOnChain).toBe(false);
     expect(result.prices).toHaveLength(2);
+    expect(result.purchase).toBeUndefined();
   });
 
   it("rejects wrong owners, discriminators, feed identities and truncated oracle bytes independently", async () => {

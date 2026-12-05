@@ -1,5 +1,30 @@
 <script lang="ts">
-  import { isAddress } from "@solana/kit";
+  import {
+    address,
+    appendTransactionMessageInstructions,
+    compileTransaction,
+    createSolanaRpc,
+    createTransactionMessage,
+    getBase64EncodedWireTransaction,
+    getSignatureFromTransaction,
+    isAddress,
+    pipe,
+    signature as solanaSignature,
+    setTransactionMessageFeePayerSigner,
+    setTransactionMessageLifetimeUsingBlockhash,
+    signTransactionMessageWithSigners,
+  } from "@solana/kit";
+  import {
+    AIRBAG_PROGRAM_ADDRESS,
+    COVER_DISCRIMINATOR,
+    TOKEN_PROGRAM_ADDRESS,
+    findCoverPda,
+    findAssociatedTokenPda,
+    getBuyCoverInstruction,
+    getCoverDecoder,
+    getCreateAssociatedTokenIdempotentInstruction,
+    localnetDeployment,
+  } from "@airbag/sdk";
   import { onMount } from "svelte";
   import {
     defaultLimit,
@@ -24,8 +49,17 @@
   import * as Select from "$lib/components/ui/select";
   import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "$lib/components/ui/table";
   import PriceChart from "$lib/protect/PriceChart.svelte";
+  import { mapBuyCoverRejection } from "$lib/protect/buy-cover";
+  import {
+    clearPendingPurchase,
+    readPendingPurchase,
+    reconcilePendingPurchase,
+    submitPurchaseOnce,
+    type PendingCoverPurchase,
+  } from "$lib/protect/pending-purchase";
+  import { getWalletContext } from "$lib/solana/wallet-context";
   import { MARKETS, freshPrice, pollMarket, type Market, type MarketSnapshot } from "$lib/protect/market";
-  import { DEFAULT_PARAMETERS, WINDOWS, manualPosition, money, previewProtection, usd } from "$lib/protect/quote";
+  import { DEFAULT_PARAMETERS, WINDOWS, manualPosition, money, previewProtection, priceUnits, usd } from "$lib/protect/quote";
 
   let asset = $state<Market>("SOL");
   let side = $state<PositionSide>("long");
@@ -46,8 +80,27 @@
   let importing = $state(false);
   let snapshot = $state.raw<MarketSnapshot | null>(null);
   let pollingError = $state("");
+  let buying = $state(false);
+  let checkingPending = $state(false);
+  let buyError = $state("");
+  let pendingError = $state("");
+  let pendingStorageError = $state("");
+  let pendingOwner = "";
+  let pendingPurchase = $state.raw<PendingCoverPurchase | null>(null);
+  let coverReceipt = $state<{
+    address: string;
+    signature: string;
+    asset: Market;
+    side: PositionSide;
+    premium: bigint;
+    payout: bigint;
+    expiryTs: bigint;
+  } | null>(null);
   let history = $state.raw<{ time: number; price: number }[]>([]);
   let now = $state(0);
+  const wallet = getWalletContext();
+  const rpc = createSolanaRpc("/api/rpc");
+  const systemProgram = address("11111111111111111111111111111111");
 
   const position = $derived(manualPosition(entry, leverage, side));
   const liquidation = $derived(selectedPosition?.liqPrice ?? position?.liquidation);
@@ -81,10 +134,24 @@
   const walletInvalid = $derived(
     Boolean(walletError) || (walletInput.trim() !== "" && !isAddress(walletInput.trim()))
   );
+  const buyUnavailable = $derived.by(() => {
+    if (pendingStorageError) return pendingStorageError;
+    if (pendingPurchase) return "Purchase pending, checking…";
+    if (checkingPending) return "Checking purchase status…";
+    if (!wallet.state.ready) return "Preparing the active wallet.";
+    if (!wallet.signer) return "The active wallet signer is unavailable.";
+    if (buying) return "Checking the transaction.";
+    if (!snapshot?.purchase) return "Validated on-chain program accounts are unavailable.";
+    if (!preview.quote || preview.errors.length) return "Resolve the quote requirements before buying.";
+    return "";
+  });
+  const canBuy = $derived(buyUnavailable === "");
 
   function changeAsset(value: string) {
     if (!(value in MARKETS)) return;
     asset = value as Market;
+    coverReceipt = null;
+    buyError = "";
     selectedPosition = null;
     entry = MARKETS[asset].entry;
     limitOverride = undefined;
@@ -230,6 +297,22 @@
     });
   });
 
+  $effect(() => {
+    const owner = wallet.state.address;
+    if (!owner || owner === pendingOwner) return;
+    pendingOwner = owner;
+    try {
+      pendingPurchase = readPendingPurchase(localStorage, owner) ?? null;
+      pendingStorageError = "";
+      pendingError = "";
+      if (pendingPurchase) void checkPendingPurchase();
+    } catch (error) {
+      pendingPurchase = null;
+      pendingStorageError =
+        error instanceof Error ? error.message : "A pending purchase could not be read.";
+    }
+  });
+
   onMount(() => {
     now = Math.floor(Date.now() / 1_000);
     const timer = setInterval(() => (now = Math.floor(Date.now() / 1_000)), 1_000);
@@ -239,6 +322,305 @@
   function age(published: number) {
     const seconds = now - published;
     return seconds < 0 ? "future-dated · invalid" : `${seconds}s ago${seconds > parameters.maxStalenessSecs ? " · stale" : ""}`;
+  }
+
+  function randomNonce() {
+    const words = crypto.getRandomValues(new Uint32Array(2));
+    return (BigInt(words[0]!) << 32n) | BigInt(words[1]!);
+  }
+
+  async function readPendingCover(purchase: PendingCoverPurchase) {
+    const [expectedCover] = await findCoverPda({
+      owner: address(purchase.owner),
+      nonce: BigInt(purchase.nonce),
+    });
+    if (expectedCover !== purchase.cover) {
+      throw new Error("Pending cover address does not match the saved nonce.");
+    }
+    const account = (
+      await rpc
+        .getAccountInfo(address(purchase.cover), { encoding: "base64", commitment: "confirmed" })
+        .send()
+    ).value;
+    if (!account) return undefined;
+    if (account.owner !== localnetDeployment.program || account.executable) {
+      throw new Error("Pending cover account has an unexpected owner.");
+    }
+    const coverState = getCoverDecoder().decode(
+      Uint8Array.from(atob(account.data[0]), (character) => character.charCodeAt(0))
+    );
+    if (
+      coverState.discriminator !== COVER_DISCRIMINATOR ||
+      coverState.owner !== purchase.owner ||
+      coverState.assetId !== MARKETS[purchase.asset].id ||
+      coverState.vault !== purchase.vault ||
+      coverState.side !== (purchase.side === "long" ? 0 : 1) ||
+      coverState.limit !== BigInt(purchase.limit) ||
+      coverState.payout !== BigInt(purchase.payout)
+    ) {
+      throw new Error("Pending cover account does not match the saved purchase.");
+    }
+    return coverState;
+  }
+
+  async function reconcilePurchase(purchase: PendingCoverPurchase) {
+    return reconcilePendingPurchase(localStorage, purchase, {
+      readCover: readPendingCover,
+      readStatus: async (signature) => {
+        const status = (await rpc.getSignatureStatuses([solanaSignature(signature)]).send()).value[0];
+        return status
+          ? {
+              err: status.err,
+              confirmationStatus: status.confirmationStatus,
+            }
+          : null;
+      },
+      getBlockHeight: () => rpc.getBlockHeight({ commitment: "confirmed" }).send(),
+    });
+  }
+
+  function applyPurchaseResolution(
+    purchase: PendingCoverPurchase,
+    result: Awaited<ReturnType<typeof reconcilePurchase>>
+  ) {
+    const isCurrentPurchase =
+      pendingPurchase?.owner === purchase.owner && pendingPurchase.nonce === purchase.nonce;
+    if (result.kind === "pending") {
+      if (isCurrentPurchase) pendingError = "Purchase pending, checking…";
+      return false;
+    }
+    if (isCurrentPurchase) {
+      pendingPurchase = null;
+      pendingError = "";
+    }
+    if (result.kind === "confirmed") {
+      coverReceipt = {
+        address: purchase.cover,
+        signature: purchase.signature,
+        asset: purchase.asset,
+        side: purchase.side,
+        premium: result.cover.premium,
+        payout: result.cover.payout,
+        expiryTs: result.cover.expiryTs,
+      };
+      return true;
+    }
+    buyError =
+      result.kind === "failed"
+        ? (mapBuyCoverRejection(result.error, 1) ??
+          "The transaction failed. Review the quote and try again.")
+        : "The transaction expired without creating a cover. You can try again.";
+    return true;
+  }
+
+  async function resolvePendingPurchase(purchase: PendingCoverPurchase) {
+    if (checkingPending) return false;
+    checkingPending = true;
+    pendingError = "";
+    try {
+      return applyPurchaseResolution(purchase, await reconcilePurchase(purchase));
+    } catch {
+      if (
+        pendingPurchase?.owner === purchase.owner &&
+        pendingPurchase.nonce === purchase.nonce
+      ) {
+        pendingError = "Purchase status is unavailable; check again before retrying.";
+      }
+      return false;
+    } finally {
+      checkingPending = false;
+    }
+  }
+
+  async function checkPendingPurchase() {
+    const purchase = pendingPurchase;
+    if (!purchase || purchase.owner !== wallet.state.address) return;
+    await resolvePendingPurchase(purchase);
+  }
+
+  async function buyAirbag() {
+    const signer = wallet.signer;
+    const purchase = snapshot?.purchase;
+    const price = selectedPrice;
+    const quote = preview.quote;
+    if (
+      !signer ||
+      !purchase ||
+      !price ||
+      !quote ||
+      preview.errors.length ||
+      buying ||
+      pendingPurchase ||
+      pendingStorageError
+    ) {
+      return;
+    }
+    const purchaseMarket = asset;
+    const purchaseIsDemo = isDemo;
+    const purchaseSide = side;
+    const purchaseLimit = limit;
+    const purchaseWindow = Number(selectedWindow);
+    const purchasePayout = BigInt(Math.round(payout * 1e6));
+
+    buying = true;
+    buyError = "";
+    coverReceipt = null;
+    try {
+      if (
+        purchase.asset.assetId !== MARKETS[purchaseMarket].id ||
+        purchase.vault.mint !== localnetDeployment.mint
+      ) {
+        throw new Error("The on-chain asset configuration does not match this market.");
+      }
+
+      let signed: Awaited<ReturnType<typeof signTransactionMessageWithSigners>> | undefined;
+      let buyInstructionIndex = 0;
+      const submitted = await submitPurchaseOnce(
+        localStorage,
+        signer.address,
+        async () => {
+          const nonce = randomNonce();
+          const [cover] = await findCoverPda({ owner: signer.address, nonce });
+          const mint = address(purchase.vault.mint);
+          const [buyerTokenAccount] = await findAssociatedTokenPda({
+            owner: signer.address,
+            mint,
+            tokenProgram: TOKEN_PROGRAM_ADDRESS,
+          });
+          const vault = localnetDeployment.vaults.find(
+            (configured) => configured.vaultId === purchase.vault.vaultId
+          );
+          if (!vault || vault.vault !== purchase.vaultAddress) {
+            throw new Error("The on-chain vault configuration is unavailable.");
+          }
+
+          const instructions = [
+            getCreateAssociatedTokenIdempotentInstruction({
+              payer: signer,
+              ata: buyerTokenAccount,
+              owner: signer.address,
+              mint,
+            }),
+            getBuyCoverInstruction({
+              buyer: signer,
+              config: address(purchase.configAddress),
+              asset: address(purchase.assetAddress),
+              vault: address(purchase.vaultAddress),
+              cover,
+              buyerTokenAccount,
+              vaultTokenAccount: address(purchase.vault.tokenAccount),
+              pythAccount: purchaseIsDemo ? systemProgram : address(purchase.asset.pythAccount),
+              chainlinkAccount: purchaseIsDemo
+                ? systemProgram
+                : address(purchase.asset.chainlinkAccount),
+              priceTape: address(purchase.asset.tape),
+              systemProgram,
+              tokenProgram: TOKEN_PROGRAM_ADDRESS,
+              eventAuthority: address(localnetDeployment.eventAuthority),
+              airbagProgram: address(AIRBAG_PROGRAM_ADDRESS),
+              nonce,
+              side: purchaseSide === "long" ? 0 : 1,
+              limit: priceUnits(purchaseLimit ?? 0),
+              windowSecs: BigInt(purchaseWindow),
+              payout: purchasePayout,
+              maxPremium: (quote.premium * 101n + 99n) / 100n,
+            }),
+          ];
+          buyInstructionIndex = instructions.length - 1;
+          const { value: lifetime } = await rpc
+            .getLatestBlockhash({ commitment: "confirmed" })
+            .send();
+          const message = pipe(
+            createTransactionMessage({ version: 0 }),
+            (transaction) => setTransactionMessageFeePayerSigner(signer, transaction),
+            (transaction) => setTransactionMessageLifetimeUsingBlockhash(lifetime, transaction),
+            (transaction) => appendTransactionMessageInstructions(instructions, transaction)
+          );
+
+          const simulation = await rpc
+            .simulateTransaction(getBase64EncodedWireTransaction(compileTransaction(message)), {
+              encoding: "base64",
+              commitment: "confirmed",
+              sigVerify: false,
+              replaceRecentBlockhash: true,
+            })
+            .send();
+          if (simulation.value.err) {
+            throw new Error(
+              mapBuyCoverRejection(simulation.value.err, buyInstructionIndex) ??
+                "The program rejected this cover. Check the price, limit, payout, and window."
+            );
+          }
+
+          signed = await signTransactionMessageWithSigners(message);
+          return {
+            version: 1,
+            owner: signer.address,
+            cover,
+            vault: purchase.vaultAddress,
+            nonce: nonce.toString(),
+            signature: getSignatureFromTransaction(signed),
+            asset: purchaseMarket,
+            side: purchaseSide,
+            limit: priceUnits(purchaseLimit ?? 0).toString(),
+            windowSecs: String(purchaseWindow),
+            payout: purchasePayout.toString(),
+            premium: quote.premium.toString(),
+            lastValidBlockHeight: lifetime.lastValidBlockHeight.toString(),
+          };
+        },
+        async (pending) => {
+          if (!signed) throw new Error("Signed transaction is unavailable.");
+          await rpc
+            .sendTransaction(getBase64EncodedWireTransaction(signed), {
+              encoding: "base64",
+              preflightCommitment: "confirmed",
+            })
+            .send();
+          for (let attempt = 0; attempt < 120; attempt++) {
+            const status = (
+              await rpc.getSignatureStatuses([solanaSignature(pending.signature)]).send()
+            ).value[0];
+            if (
+              status?.err &&
+              (status.confirmationStatus === "confirmed" ||
+                status.confirmationStatus === "finalized")
+            ) {
+              if (await resolvePendingPurchase(pending)) return;
+            }
+            if (
+              status?.confirmationStatus === "confirmed" ||
+              status?.confirmationStatus === "finalized"
+            ) {
+              if (await resolvePendingPurchase(pending)) return;
+            }
+            await new Promise((resolve) => window.setTimeout(resolve, 500));
+          }
+          throw new Error(`Purchase pending, checking… Signature ${pending.signature}`);
+        },
+        (pending) => {
+          if (wallet.state.address === pending.owner) {
+            pendingPurchase = pending;
+            pendingError = "Purchase pending, checking…";
+          }
+          buying = false;
+        }
+      );
+      if (!submitted) {
+        if (wallet.state.address === signer.address) {
+          pendingPurchase = readPendingPurchase(localStorage, signer.address) ?? null;
+        }
+      }
+    } catch (error) {
+      if (pendingPurchase) {
+        pendingError = error instanceof Error ? error.message : "Purchase status is unavailable.";
+        buyError = "";
+      } else {
+        buyError = error instanceof Error ? error.message : "Cover purchase failed.";
+      }
+    } finally {
+      buying = false;
+    }
   }
 </script>
 
@@ -475,9 +857,94 @@
           <div class="flex items-baseline justify-between gap-2 py-3"><span>Premium</span><output data-testid="premium" class="font-mono text-xl" aria-live="polite">{premium}</output></div>
         </div>
         <div class="flex flex-col gap-3 p-[18px]">
-          <Button variant="gold" disabled class="w-full md:w-full">Buy Airbag · {premium}</Button>
+          <Button
+            data-testid="buy-cover"
+            variant="gold"
+            disabled={!canBuy}
+            class="w-full md:w-full"
+            onclick={buyAirbag}
+          >
+            {pendingPurchase
+              ? "Purchase pending, checking…"
+              : buying
+                ? "Checking and buying…"
+                : `Buy Airbag · ${premium}`}
+          </Button>
+          {#if buyUnavailable && !buying}
+            <p class="text-xs text-muted" role="status">{buyUnavailable}</p>
+          {/if}
+          {#if buyError}
+            <p class="text-sm text-danger" role="alert">{buyError}</p>
+          {/if}
+          {#if pendingPurchase}
+            <div class="flex flex-col gap-2 border border-border p-3" role="status">
+              <p class="font-mono text-xs">Purchase pending, checking…</p>
+              <KeyValue label="Signature">
+                <span class="break-all font-mono text-xs">{pendingPurchase.signature}</span>
+              </KeyValue>
+              <KeyValue label="Cover account">
+                <span class="break-all font-mono text-xs">{pendingPurchase.cover}</span>
+              </KeyValue>
+              <KeyValue label="Terms">
+                {pendingPurchase.asset} {pendingPurchase.side} · limit
+                {usd(Number(BigInt(pendingPurchase.limit)) / 1e8)} · payout
+                {money(BigInt(pendingPurchase.payout))} aUSDC · premium
+                {money(BigInt(pendingPurchase.premium))} aUSDC · {pendingPurchase.windowSecs}s
+              </KeyValue>
+              {#if pendingError}
+                <p class="text-sm text-muted">{pendingError}</p>
+              {/if}
+              <Button
+                variant="outline"
+                disabled={checkingPending || buying}
+                onclick={checkPendingPurchase}
+              >
+                {checkingPending ? "Checking…" : "Check again"}
+              </Button>
+            </div>
+          {/if}
+          {#if coverReceipt}
+            <div class="flex flex-col gap-2 border border-border p-3" role="status">
+              <p class="font-mono text-xs uppercase">
+                Cover confirmed · {coverReceipt.asset} {coverReceipt.side}
+              </p>
+              <KeyValue label="Cover account">
+                <span class="break-all font-mono text-xs">{coverReceipt.address}</span>
+              </KeyValue>
+              <KeyValue label="Premium paid">{money(coverReceipt.premium)} aUSDC</KeyValue>
+              <KeyValue label="Payout">{money(coverReceipt.payout)} aUSDC</KeyValue>
+              <KeyValue label="Expires">
+                {new Date(Number(coverReceipt.expiryTs) * 1_000).toLocaleString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: "UTC",
+                  hour12: false,
+                })} UTC
+              </KeyValue>
+              <a class="text-sm underline" href="/app/airbags">View My Airbags</a>
+              <a
+                class="text-sm underline"
+                href={`https://solscan.io/account/${coverReceipt.address}?cluster=devnet`}
+                target="_blank"
+                rel="noreferrer"
+              >View on Solscan</a>
+              <a
+                class="break-all text-xs text-muted underline"
+                href={`https://solscan.io/tx/${coverReceipt.signature}?cluster=devnet`}
+                target="_blank"
+                rel="noreferrer"
+              >Transaction {coverReceipt.signature}</a>
+            </div>
+          {/if}
           <p class="text-xs leading-relaxed text-muted">Pays {money(BigInt(Math.round(payout * 1e6)))} aUSDC if {asset} touches {usd(limit)} during the {isDemo ? "5M" : WINDOWS.find((w) => w.value === selectedWindow)?.label} active window.</p>
-          <p class="text-xs text-muted">Buying lands in the next ticket (#40).</p>
+          <p class="text-xs text-muted">
+            {wallet.state.address
+              ? `Paying from ${wallet.state.address.slice(0, 4)}…${wallet.state.address.slice(-4)}.`
+              : "Preparing the active wallet."}
+            The transaction is simulated before it is sent.
+          </p>
         </div>
       </section>
 
