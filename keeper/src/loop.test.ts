@@ -194,7 +194,8 @@ it("observes a covered asset from an RPC snapshot and retries on a later tick af
           break;
         case "getProgramAccounts":
           expect(request.params[1].filters).toEqual([
-            { memcmp: { offset: 0, bytes: "Bg==", encoding: "base64" } },
+            // base58 "7" is the Cover discriminator (6); the production RPC never answers base64 memcmp filters.
+            { memcmp: { offset: 0, bytes: "7", encoding: "base58" } },
           ]);
           result = [{ pubkey: keeper.address, account: cover }];
           break;
