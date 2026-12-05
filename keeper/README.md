@@ -29,7 +29,7 @@ action failures are handled independently.
 
 Read API: `GET /covers?owner=<address>`, `GET /vault/0/activity?limit=50`
 (vault 1 is DEMO; limit 0–100), and `GET /stats`. All three return JSON with
-open CORS and `Cache-Control: public, max-age=5`. Token amounts and timestamps
+open CORS and `Cache-Control: public, max-age=5`; `GET /health` shares these headers. Token amounts and timestamps
 are decimal strings to preserve integer precision. Each cover includes its purchase `nonce` as a decimal
 string after verification against its PDA, including CPI purchases and loaded
 addresses. Unverifiable nonces and older indexed covers return `nonce: null`.
