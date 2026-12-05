@@ -26,7 +26,6 @@ import { mapBuyCoverRejection } from "../protect/buy-cover";
 import type { BrowserRpc } from "../protect/buy-transaction";
 import type { DemoRecord } from "./demo-record";
 import type { CoverSnapshot } from "./steps";
-import { parseUsdcBalance } from "../solana/balances";
 import { parseDemoTape, type TapePoint } from "./tape";
 
 const DEMO_ASSET_ID = 3;
@@ -128,22 +127,6 @@ export async function readCoverSnapshot(
     expiryTs: Number(cover.expiryTs),
     wickSimulated: cover.demoWickSimulated,
   };
-}
-
-/**
- * aUSDC base units the owner holds. Zero means the owner has no token account for the mint;
- * an RPC failure or an unexpected response throws, so a failed read can never look like an
- * empty wallet (and so never turn a paid cover into an expired one).
- */
-export async function readUsdc(rpc: BrowserRpc, owner: string): Promise<bigint> {
-  const response = await rpc
-    .getTokenAccountsByOwner(
-      address(owner),
-      { mint: address(localnetDeployment.mint) },
-      { encoding: "jsonParsed", commitment: "confirmed" }
-    )
-    .send();
-  return parseUsdcBalance(response, localnetDeployment.mint);
 }
 
 export async function readDemoHistory(rpc: BrowserRpc): Promise<TapePoint[]> {

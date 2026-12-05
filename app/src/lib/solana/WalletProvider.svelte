@@ -1,11 +1,10 @@
 <script lang="ts">
   import { env } from "$env/dynamic/public";
   import { onMount } from "svelte";
-  import { address, createClient, createSolanaRpc, type TransactionSigner } from "@solana/kit";
+  import { createClient, createSolanaRpc, type TransactionSigner } from "@solana/kit";
   import { walletSigner } from "@solana/kit-plugin-wallet";
-  import { localnetDeployment } from "@airbag/sdk";
   import type { Snippet } from "svelte";
-  import { formatBaseUnits, parseUsdcBalance } from "$lib/solana/balances";
+  import { formatBaseUnits, readBalances, type Balances } from "$lib/solana/balances";
   import { loadOrCreateBurner, toBase58SecretKey } from "$lib/solana/burner";
   import {
     createTurnstileWidget,
@@ -74,34 +73,26 @@
     pollBalances();
   }
 
+  // The last balances read for `lastBalancesOwner`. A failed read keeps these instead of blanking.
+  let lastBalances: Balances = {};
+  let lastBalancesOwner = "";
+
   async function refreshBalances() {
     const walletAddress = walletView.address;
     if (!walletAddress) return;
     const request = ++balanceRequest;
     walletView.balanceError = "";
-    try {
-      const owner = address(walletAddress);
-      const [sol, tokenAccounts] = await Promise.all([
-        rpc.getBalance(owner, { commitment: "confirmed" }).send(),
-        rpc
-          .getTokenAccountsByOwner(
-            owner,
-            { mint: address(localnetDeployment.mint) },
-            { encoding: "jsonParsed", commitment: "confirmed" }
-          )
-          .send(),
-      ]);
-      const usdc = parseUsdcBalance(tokenAccounts, localnetDeployment.mint);
-      if (request !== balanceRequest || walletAddress !== walletView.address) return;
-      walletView.solBalance = formatBaseUnits(sol.value, 9, 5);
-      walletView.usdcBalance = formatBaseUnits(usdc, 6, 2);
-    } catch {
-      if (request === balanceRequest && walletAddress === walletView.address) {
-        walletView.balanceError = "Balances are unavailable from the local Solana RPC.";
-      }
+    if (lastBalancesOwner !== walletAddress) {
+      lastBalances = {};
+      lastBalancesOwner = walletAddress;
     }
+    const { balances, failed } = await readBalances(rpc, walletAddress, lastBalances);
+    if (request !== balanceRequest || walletAddress !== walletView.address) return;
+    lastBalances = balances;
+    if (balances.sol !== undefined) walletView.solBalance = formatBaseUnits(balances.sol, 9, 5);
+    if (balances.usdc !== undefined) walletView.usdcBalance = formatBaseUnits(balances.usdc, 6, 2);
+    if (failed) walletView.balanceError = "Balances are unavailable from the Solana RPC. Retrying.";
   }
-
   function pollBalances() {
     balanceRequest++;
     if (balanceInterval !== undefined) window.clearInterval(balanceInterval);
