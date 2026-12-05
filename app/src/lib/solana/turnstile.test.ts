@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createTurnstileWidget,
+  loadTurnstile,
   resolveTurnstileSiteKey,
   type TurnstileApi,
   type TurnstileWidgetOptions,
@@ -89,5 +90,103 @@ describe("createTurnstileWidget", () => {
     options()?.callback("");
 
     await expect(pending).rejects.toThrow("did not provide a verification token");
+  });
+
+  it("rejects a token request when Turnstile never calls back", async () => {
+    vi.useFakeTimers();
+    try {
+      const { widget } = setup();
+      const pending = widget.getToken();
+      const onReject = vi.fn();
+      pending.catch(onReject);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(onReject).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Turnstile verification did not respond in time." })
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("loadTurnstile", () => {
+  it("rejects when the Turnstile script never loads", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("document", {
+      createElement: () => ({ addEventListener: vi.fn() }),
+      head: { append: vi.fn() },
+    });
+    try {
+      let result: string | undefined;
+      void loadTurnstile().then(
+        () => {
+          result = "resolved";
+        },
+        (error: Error) => {
+          result = error.message;
+        }
+      );
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(result).toBe("Faucet unavailable: Cloudflare Turnstile did not load in time.");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("loads an async script without calling ready and allows token rendering", async () => {
+    const listeners = new Map<string, () => void>();
+    const script = {
+      src: "",
+      async: true,
+      defer: true,
+      addEventListener: (event: string, callback: () => void) => listeners.set(event, callback),
+    };
+    const api: TurnstileApi = {
+      ready: vi.fn(() => {
+        throw new Error("Remove async/defer before using turnstile.ready()");
+      }),
+      render: vi.fn((_container, options) => {
+        queueMicrotask(() => options.callback("valid-token"));
+        return "widget-id";
+      }),
+      execute: vi.fn(),
+      reset: vi.fn(),
+      remove: vi.fn(),
+    };
+    const browserWindow: { turnstile?: TurnstileApi } = {};
+    vi.stubGlobal("window", browserWindow);
+    vi.stubGlobal("document", {
+      createElement: vi.fn(() => script),
+      head: {
+        append: () =>
+          queueMicrotask(() => {
+            browserWindow.turnstile = api;
+            try {
+              listeners.get("load")?.();
+            } catch {
+              // Browser event dispatch does not reject the script-load promise.
+            }
+          }),
+      },
+    });
+
+    try {
+      const loaded = await Promise.race([
+        loadTurnstile(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("loadTurnstile did not resolve")), 50)
+        ),
+      ]);
+      const token = await createTurnstileWidget(loaded, "#turnstile", "site-key").getToken();
+
+      expect(loaded).toBe(api);
+      expect(api.ready).not.toHaveBeenCalled();
+      expect(token).toBe("valid-token");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
