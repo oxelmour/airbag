@@ -11,7 +11,7 @@ import {
   pipe,
   type Address,
   type TransactionSigner,
-  type Base64EncodedBytes,
+  type Base58EncodedBytes,
   type Signature,
 } from "@solana/kit";
 import {
@@ -121,7 +121,9 @@ export async function runTick(
       encoding: "base64",
       commitment: "confirmed",
       filters: [
-        { memcmp: { offset: 0n, bytes: "Bg==" as Base64EncodedBytes, encoding: "base64" } },
+        // Cover discriminator 6 as base58 "7". The production devnet RPC (OrbitFlare) never
+        // answers base64 memcmp filters, so a base64 filter left the keeper blind to covers.
+        { memcmp: { offset: 0n, bytes: "7" as Base58EncodedBytes, encoding: "base58" } },
       ],
     })
     .send();
