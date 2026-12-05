@@ -8,7 +8,6 @@ const ALLOWED_METHODS = new Set([
   "getProgramAccounts",
   "getBalance",
   "getTokenAccountBalance",
-  "getTokenAccountsByOwner",
   "getLatestBlockhash",
   "getSignatureStatuses",
   "getBlockHeight",
