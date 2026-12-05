@@ -42,6 +42,8 @@ export async function handleFaucet(options: {
   request: Request;
   clientIp: string;
   development: boolean;
+  /** Feature flag; when false the faucet skips Turnstile entirely. Defaults to on. */
+  turnstileEnabled?: boolean;
   turnstileSecret: string | undefined;
   rateLimiter: FaucetRateLimiter | null;
   verifyTurnstile: (token: string, secret: string, clientIp: string) => Promise<boolean>;
@@ -62,24 +64,26 @@ export async function handleFaucet(options: {
   if (typeof body.wallet !== "string" || !isAddress(body.wallet)) {
     return jsonResponse({ error: "Enter a valid Solana wallet address." }, 400);
   }
-  if (
-    typeof body.turnstileToken !== "string" ||
-    body.turnstileToken.length === 0 ||
-    body.turnstileToken.length > 2_048
-  ) {
-    return jsonResponse({ error: "Turnstile verification is required." }, 400);
-  }
-  const secret =
-    options.turnstileSecret ?? (options.development ? DEV_TURNSTILE_SECRET : undefined);
-  if (!secret) return jsonResponse({ error: "Faucet verification is not configured." }, 503);
+  if (options.turnstileEnabled !== false) {
+    if (
+      typeof body.turnstileToken !== "string" ||
+      body.turnstileToken.length === 0 ||
+      body.turnstileToken.length > 2_048
+    ) {
+      return jsonResponse({ error: "Turnstile verification is required." }, 400);
+    }
+    const secret =
+      options.turnstileSecret ?? (options.development ? DEV_TURNSTILE_SECRET : undefined);
+    if (!secret) return jsonResponse({ error: "Faucet verification is not configured." }, 503);
 
-  let verified: boolean;
-  try {
-    verified = await options.verifyTurnstile(body.turnstileToken, secret, options.clientIp);
-  } catch {
-    return jsonResponse({ error: "Turnstile verification is unavailable." }, 503);
+    let verified: boolean;
+    try {
+      verified = await options.verifyTurnstile(body.turnstileToken, secret, options.clientIp);
+    } catch {
+      return jsonResponse({ error: "Turnstile verification is unavailable." }, 503);
+    }
+    if (!verified) return jsonResponse({ error: "Turnstile verification failed." }, 403);
   }
-  if (!verified) return jsonResponse({ error: "Turnstile verification failed." }, 403);
 
   if (!options.rateLimiter && !options.development) {
     return jsonResponse({ error: "Faucet rate limiting is not configured." }, 503);

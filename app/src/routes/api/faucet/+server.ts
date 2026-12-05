@@ -1,5 +1,6 @@
 import { dev } from "$app/environment";
 import { env } from "$env/dynamic/private";
+import { env as publicEnv } from "$env/dynamic/public";
 import { createUpstashRedisClient } from "$lib/server/rpc-rate-limit";
 import { createFaucetRateLimiter } from "$lib/server/faucet-rate-limit";
 import { handleFaucet, verifyTurnstile } from "$lib/server/faucet";
@@ -27,6 +28,8 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
     request,
     clientIp: getClientAddress(),
     development: dev,
+    // Feature flag (owner, 5 Dec): Turnstile is off for the devnet demo unless set to "true".
+    turnstileEnabled: publicEnv.PUBLIC_TURNSTILE_ENABLED === "true",
     turnstileSecret: dev ? undefined : env.TURNSTILE_SECRET_KEY,
     rateLimiter: getRateLimiter(),
     verifyTurnstile,
