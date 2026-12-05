@@ -391,3 +391,48 @@ describe("POST /api/faucet", () => {
     });
   });
 });
+
+describe("POST /api/faucet with Turnstile switched off", () => {
+  it("funds a wallet without a Turnstile token and never calls Turnstile", async () => {
+    const verifyTurnstile = vi.fn(async () => false);
+    const transfer = vi.fn(options().transfer);
+    const response = await handleFaucet(
+      options({
+        request: request(WALLET, null),
+        turnstileEnabled: false,
+        turnstileSecret: undefined,
+        verifyTurnstile,
+        transfer,
+      })
+    );
+    expect(response.status).toBe(200);
+    expect(verifyTurnstile).not.toHaveBeenCalled();
+    expect(transfer).toHaveBeenCalledWith(WALLET);
+  });
+
+  it("still enforces the wallet and IP rate limit", async () => {
+    const rateLimiter = createFaucetRateLimiter(makeFaucetRedis());
+    const first = await handleFaucet(
+      options({ request: request(WALLET, null), turnstileEnabled: false, rateLimiter })
+    );
+    const second = await handleFaucet(
+      options({ request: request(WALLET, null), turnstileEnabled: false, rateLimiter })
+    );
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(429);
+  });
+
+  it("still validates the wallet address", async () => {
+    const response = await handleFaucet(
+      options({ request: request("not-a-wallet", null), turnstileEnabled: false })
+    );
+    expect(response.status).toBe(400);
+  });
+
+  it("keeps Turnstile required when the flag is on", async () => {
+    const response = await handleFaucet(
+      options({ request: request(WALLET, null), turnstileEnabled: true })
+    );
+    expect(response.status).toBe(400);
+  });
+});

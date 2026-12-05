@@ -183,6 +183,8 @@
   }
 
   async function getTurnstileToken() {
+    // Feature flag (owner, 5 Dec): Turnstile is off for the devnet demo unless set to "true".
+    if (env.PUBLIC_TURNSTILE_ENABLED !== "true") return "";
     const siteKey = resolveTurnstileSiteKey(
       import.meta.env.DEV,
       env.PUBLIC_TURNSTILE_SITE_KEY
