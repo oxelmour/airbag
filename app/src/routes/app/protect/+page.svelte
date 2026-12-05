@@ -1,30 +1,5 @@
 <script lang="ts">
-  import {
-    address,
-    appendTransactionMessageInstructions,
-    compileTransaction,
-    createSolanaRpc,
-    createTransactionMessage,
-    getBase64EncodedWireTransaction,
-    getSignatureFromTransaction,
-    isAddress,
-    pipe,
-    signature as solanaSignature,
-    setTransactionMessageFeePayerSigner,
-    setTransactionMessageLifetimeUsingBlockhash,
-    signTransactionMessageWithSigners,
-  } from "@solana/kit";
-  import {
-    AIRBAG_PROGRAM_ADDRESS,
-    COVER_DISCRIMINATOR,
-    TOKEN_PROGRAM_ADDRESS,
-    findCoverPda,
-    findAssociatedTokenPda,
-    getBuyCoverInstruction,
-    getCoverDecoder,
-    getCreateAssociatedTokenIdempotentInstruction,
-    localnetDeployment,
-  } from "@airbag/sdk";
+  import { createSolanaRpc, isAddress } from "@solana/kit";
   import { onMount } from "svelte";
   import {
     defaultLimit,
@@ -51,9 +26,16 @@
   import PriceChart from "$lib/protect/PriceChart.svelte";
   import { mapBuyCoverRejection } from "$lib/protect/buy-cover";
   import {
+    BUY_COVER_INSTRUCTION_INDEX,
+    assertPurchaseMatchesMarket,
+    prepareCoverPurchase,
+    reconcilePurchase as reconcileCoverPurchase,
+    sendPurchase,
+    type SignedPurchase,
+  } from "$lib/protect/buy-transaction";
+  import {
     clearPendingPurchase,
     readPendingPurchase,
-    reconcilePendingPurchase,
     submitPurchaseOnce,
     type PendingCoverPurchase,
   } from "$lib/protect/pending-purchase";
@@ -100,7 +82,6 @@
   let now = $state(0);
   const wallet = getWalletContext();
   const rpc = createSolanaRpc("/api/rpc");
-  const systemProgram = address("11111111111111111111111111111111");
 
   const position = $derived(manualPosition(entry, leverage, side));
   const liquidation = $derived(selectedPosition?.liqPrice ?? position?.liquidation);
@@ -324,59 +305,8 @@
     return seconds < 0 ? "future-dated · invalid" : `${seconds}s ago${seconds > parameters.maxStalenessSecs ? " · stale" : ""}`;
   }
 
-  function randomNonce() {
-    const words = crypto.getRandomValues(new Uint32Array(2));
-    return (BigInt(words[0]!) << 32n) | BigInt(words[1]!);
-  }
-
-  async function readPendingCover(purchase: PendingCoverPurchase) {
-    const [expectedCover] = await findCoverPda({
-      owner: address(purchase.owner),
-      nonce: BigInt(purchase.nonce),
-    });
-    if (expectedCover !== purchase.cover) {
-      throw new Error("Pending cover address does not match the saved nonce.");
-    }
-    const account = (
-      await rpc
-        .getAccountInfo(address(purchase.cover), { encoding: "base64", commitment: "confirmed" })
-        .send()
-    ).value;
-    if (!account) return undefined;
-    if (account.owner !== localnetDeployment.program || account.executable) {
-      throw new Error("Pending cover account has an unexpected owner.");
-    }
-    const coverState = getCoverDecoder().decode(
-      Uint8Array.from(atob(account.data[0]), (character) => character.charCodeAt(0))
-    );
-    if (
-      coverState.discriminator !== COVER_DISCRIMINATOR ||
-      coverState.owner !== purchase.owner ||
-      coverState.assetId !== MARKETS[purchase.asset].id ||
-      coverState.vault !== purchase.vault ||
-      coverState.side !== (purchase.side === "long" ? 0 : 1) ||
-      coverState.limit !== BigInt(purchase.limit) ||
-      coverState.payout !== BigInt(purchase.payout)
-    ) {
-      throw new Error("Pending cover account does not match the saved purchase.");
-    }
-    return coverState;
-  }
-
-  async function reconcilePurchase(purchase: PendingCoverPurchase) {
-    return reconcilePendingPurchase(localStorage, purchase, {
-      readCover: readPendingCover,
-      readStatus: async (signature) => {
-        const status = (await rpc.getSignatureStatuses([solanaSignature(signature)]).send()).value[0];
-        return status
-          ? {
-              err: status.err,
-              confirmationStatus: status.confirmationStatus,
-            }
-          : null;
-      },
-      getBlockHeight: () => rpc.getBlockHeight({ commitment: "confirmed" }).send(),
-    });
+  function reconcilePurchase(purchase: PendingCoverPurchase) {
+    return reconcileCoverPurchase(rpc, localStorage, purchase);
   }
 
   function applyPurchaseResolution(
@@ -407,7 +337,7 @@
     }
     buyError =
       result.kind === "failed"
-        ? (mapBuyCoverRejection(result.error, 1) ??
+        ? (mapBuyCoverRejection(result.error, BUY_COVER_INSTRUCTION_INDEX) ??
           "The transaction failed. Review the quote and try again.")
         : "The transaction expired without creating a cover. You can try again.";
     return true;
@@ -456,7 +386,6 @@
       return;
     }
     const purchaseMarket = asset;
-    const purchaseIsDemo = isDemo;
     const purchaseSide = side;
     const purchaseLimit = limit;
     const purchaseWindow = Number(selectedWindow);
@@ -466,137 +395,29 @@
     buyError = "";
     coverReceipt = null;
     try {
-      if (
-        purchase.asset.assetId !== MARKETS[purchaseMarket].id ||
-        purchase.vault.mint !== localnetDeployment.mint
-      ) {
-        throw new Error("The on-chain asset configuration does not match this market.");
-      }
-
-      let signed: Awaited<ReturnType<typeof signTransactionMessageWithSigners>> | undefined;
-      let buyInstructionIndex = 0;
+      assertPurchaseMatchesMarket(purchase, purchaseMarket);
+      let signed: SignedPurchase | undefined;
       const submitted = await submitPurchaseOnce(
         localStorage,
         signer.address,
         async () => {
-          const nonce = randomNonce();
-          const [cover] = await findCoverPda({ owner: signer.address, nonce });
-          const mint = address(purchase.vault.mint);
-          const [buyerTokenAccount] = await findAssociatedTokenPda({
-            owner: signer.address,
-            mint,
-            tokenProgram: TOKEN_PROGRAM_ADDRESS,
-          });
-          const vault = localnetDeployment.vaults.find(
-            (configured) => configured.vaultId === purchase.vault.vaultId
-          );
-          if (!vault || vault.vault !== purchase.vaultAddress) {
-            throw new Error("The on-chain vault configuration is unavailable.");
-          }
-
-          const instructions = [
-            getCreateAssociatedTokenIdempotentInstruction({
-              payer: signer,
-              ata: buyerTokenAccount,
-              owner: signer.address,
-              mint,
-            }),
-            getBuyCoverInstruction({
-              buyer: signer,
-              config: address(purchase.configAddress),
-              asset: address(purchase.assetAddress),
-              vault: address(purchase.vaultAddress),
-              cover,
-              buyerTokenAccount,
-              vaultTokenAccount: address(purchase.vault.tokenAccount),
-              pythAccount: purchaseIsDemo ? systemProgram : address(purchase.asset.pythAccount),
-              chainlinkAccount: purchaseIsDemo
-                ? systemProgram
-                : address(purchase.asset.chainlinkAccount),
-              priceTape: address(purchase.asset.tape),
-              systemProgram,
-              tokenProgram: TOKEN_PROGRAM_ADDRESS,
-              eventAuthority: address(localnetDeployment.eventAuthority),
-              airbagProgram: address(AIRBAG_PROGRAM_ADDRESS),
-              nonce,
-              side: purchaseSide === "long" ? 0 : 1,
-              limit: priceUnits(purchaseLimit ?? 0),
-              windowSecs: BigInt(purchaseWindow),
-              payout: purchasePayout,
-              maxPremium: (quote.premium * 101n + 99n) / 100n,
-            }),
-          ];
-          buyInstructionIndex = instructions.length - 1;
-          const { value: lifetime } = await rpc
-            .getLatestBlockhash({ commitment: "confirmed" })
-            .send();
-          const message = pipe(
-            createTransactionMessage({ version: 0 }),
-            (transaction) => setTransactionMessageFeePayerSigner(signer, transaction),
-            (transaction) => setTransactionMessageLifetimeUsingBlockhash(lifetime, transaction),
-            (transaction) => appendTransactionMessageInstructions(instructions, transaction)
-          );
-
-          const simulation = await rpc
-            .simulateTransaction(getBase64EncodedWireTransaction(compileTransaction(message)), {
-              encoding: "base64",
-              commitment: "confirmed",
-              sigVerify: false,
-              replaceRecentBlockhash: true,
-            })
-            .send();
-          if (simulation.value.err) {
-            throw new Error(
-              mapBuyCoverRejection(simulation.value.err, buyInstructionIndex) ??
-                "The program rejected this cover. Check the price, limit, payout, and window."
-            );
-          }
-
-          signed = await signTransactionMessageWithSigners(message);
-          return {
-            version: 1,
-            owner: signer.address,
-            cover,
-            vault: purchase.vaultAddress,
-            nonce: nonce.toString(),
-            signature: getSignatureFromTransaction(signed),
-            asset: purchaseMarket,
+          const prepared = await prepareCoverPurchase({
+            rpc,
+            signer,
+            purchase,
+            market: purchaseMarket,
             side: purchaseSide,
-            limit: priceUnits(purchaseLimit ?? 0).toString(),
-            windowSecs: String(purchaseWindow),
-            payout: purchasePayout.toString(),
-            premium: quote.premium.toString(),
-            lastValidBlockHeight: lifetime.lastValidBlockHeight.toString(),
-          };
+            limit: priceUnits(purchaseLimit ?? 0),
+            windowSecs: purchaseWindow,
+            payout: purchasePayout,
+            premium: quote.premium,
+          });
+          signed = prepared.signed;
+          return prepared.pending;
         },
         async (pending) => {
           if (!signed) throw new Error("Signed transaction is unavailable.");
-          await rpc
-            .sendTransaction(getBase64EncodedWireTransaction(signed), {
-              encoding: "base64",
-              preflightCommitment: "confirmed",
-            })
-            .send();
-          for (let attempt = 0; attempt < 120; attempt++) {
-            const status = (
-              await rpc.getSignatureStatuses([solanaSignature(pending.signature)]).send()
-            ).value[0];
-            if (
-              status?.err &&
-              (status.confirmationStatus === "confirmed" ||
-                status.confirmationStatus === "finalized")
-            ) {
-              if (await resolvePendingPurchase(pending)) return;
-            }
-            if (
-              status?.confirmationStatus === "confirmed" ||
-              status?.confirmationStatus === "finalized"
-            ) {
-              if (await resolvePendingPurchase(pending)) return;
-            }
-            await new Promise((resolve) => window.setTimeout(resolve, 500));
-          }
-          throw new Error(`Purchase pending, checking… Signature ${pending.signature}`);
+          await sendPurchase(rpc, signed, pending, resolvePendingPurchase);
         },
         (pending) => {
           if (wallet.state.address === pending.owner) {
