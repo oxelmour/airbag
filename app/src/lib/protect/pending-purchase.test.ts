@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   clearPendingPurchase,
   reconcilePendingPurchase,
+  readCoverNonce,
   submitPurchaseOnce,
   type PendingCoverPurchase,
 } from "./pending-purchase.js";
@@ -9,7 +10,7 @@ import {
 const pending: PendingCoverPurchase = {
   version: 1,
   owner: "wallet",
-  cover: "cover-pda",
+  cover: "11111111111111111111111111111111",
   vault: "vault",
   nonce: "42",
   signature: "signature",
@@ -194,6 +195,79 @@ describe("pending cover purchase", () => {
 
     expect(result).toEqual({ kind: "confirmed", cover: { premium: "1000000" } });
     expect(localStorage.getItem("airbag:pending-cover:wallet")).toBeNull();
+    expect(readCoverNonce(localStorage, "wallet", pending.cover)).toBe("42");
+  });
+
+  it("keeps the nonce of a cover found only after the purchase window expired", async () => {
+    const localStorage = storage();
+    await submitPurchaseOnce(
+      localStorage,
+      "wallet",
+      async () => pending,
+      async () => {}
+    );
+    let reads = 0;
+
+    await reconcilePendingPurchase(localStorage, pending, {
+      readCover: async () => (++reads === 1 ? undefined : { premium: "1000000" }),
+      readStatus: async () => null,
+      getBlockHeight: async () => 501n,
+    });
+
+    expect(readCoverNonce(localStorage, "wallet", pending.cover)).toBe("42");
+  });
+
+  it("keeps earlier cover nonces and does not save one for a failed purchase", async () => {
+    const localStorage = storage();
+    const earlier = { ...pending, cover: "22222222222222222222222222222222", nonce: "7" };
+    await submitPurchaseOnce(
+      localStorage,
+      "wallet",
+      async () => earlier,
+      async () => {}
+    );
+    await reconcilePendingPurchase(localStorage, earlier, {
+      readCover: async () => ({}),
+      readStatus: async () => null,
+      getBlockHeight: async () => 400n,
+    });
+    await submitPurchaseOnce(
+      localStorage,
+      "wallet",
+      async () => pending,
+      async () => {}
+    );
+    await reconcilePendingPurchase(localStorage, pending, {
+      readCover: async () => undefined,
+      readStatus: async () => ({
+        err: { InstructionError: [1, { Custom: 1 }] },
+        confirmationStatus: "confirmed",
+      }),
+      getBlockHeight: async () => 400n,
+    });
+
+    expect(readCoverNonce(localStorage, "wallet", earlier.cover)).toBe("7");
+    expect(readCoverNonce(localStorage, "wallet", pending.cover)).toBeUndefined();
+  });
+
+  it("still confirms a purchase when the saved nonce record is corrupt", async () => {
+    const localStorage = storage();
+    localStorage.setItem("airbag:cover-nonces:wallet", "{not json");
+    await submitPurchaseOnce(
+      localStorage,
+      "wallet",
+      async () => pending,
+      async () => {}
+    );
+
+    const result = await reconcilePendingPurchase(localStorage, pending, {
+      readCover: async () => ({ premium: "1000000" }),
+      readStatus: async () => null,
+      getBlockHeight: async () => 400n,
+    });
+
+    expect(result.kind).toBe("confirmed");
+    expect(readCoverNonce(localStorage, "wallet", pending.cover)).toBe("42");
   });
 
   it("clears an expired transaction with no cover so a retry can start", async () => {

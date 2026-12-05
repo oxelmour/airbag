@@ -160,7 +160,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const activity = /^\/vault\/([^/]+)\/activity$/.exec(path);
-    if (path === "/covers" || path === "/stats" || activity) {
+    if (path === "/covers" || path === "/stats" || path === "/health" || activity) {
       const headers = {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, OPTIONS",
@@ -190,14 +190,14 @@ export default {
           ? await stub.covers(owner!)
           : activity
             ? await stub.activity(Number(activity[1]), Number(limit))
-            : await stub.stats();
+            : path === "/health"
+              ? await stub.health()
+              : await stub.stats();
       return new Response(
         JSON.stringify(result, (_, value) => (typeof value === "bigint" ? String(value) : value)),
         { headers }
       );
     }
-    if (request.method === "GET" && path === "/health")
-      return Response.json(await env.KEEPER.getByName(env.CLUSTER ?? "localnet").health());
     if (request.method === "POST" && path === "/start") {
       if (!env.START_SECRET || request.headers.get("x-start-secret") !== env.START_SECRET)
         return new Response("Unauthorized", { status: 401 });
