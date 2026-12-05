@@ -1,6 +1,6 @@
 # Local keeper
 
-Run `pnpm bootstrap` against the existing Surfpool on port 8899 first. Do not start a second Surfpool instance.
+For normal operation, run `pnpm bootstrap` against the existing Surfpool on port 8899 first. Tests that time-travel must use their own throwaway Surfpool; agents must never time-travel shared port 8899.
 
 Create `keeper/.dev.vars` (gitignored) with `SOLANA_RPC_URL`, `KEEPER_SECRET_KEY` (the JSON byte array from the local keeper keypair) and a random `START_SECRET`. Never put the admin or demo authority key in the keeper environment. `CLUSTER` defaults to `localnet`; deployment addresses come from `deployments/localnet.json`. Other clusters fail closed until their deployment files are added.
 
@@ -18,7 +18,22 @@ With the keeper running and no outstanding DEMO covers, run:
 pnpm --filter @airbag/sdk exec tsx ../../keeper/scripts/local-check.ts
 ```
 
-This uses local signers and transactions only, reuses the smoke script's funding and purchase flow, touches the first cover's limit using the separate DEMO authority, and time-travels for activation and expiry. It waits for the keeper to settle each cover and asserts payout, rent refund, unlocked funds and main-vault isolation. It sends no manual trigger or expire instruction. Leave Surfpool running when stopping Wrangler.
+Run this check only with `SOLANA_RPC_URL` and the keeper pointing at an isolated fork. It uses local signers and transactions only, reuses the smoke script's funding and purchase flow, touches the first cover's limit using the separate DEMO authority, and time-travels for activation and expiry. It waits for the keeper to settle each cover and asserts payout, rent refund, unlocked funds and main-vault isolation. It sends no manual trigger or expire instruction. Leave the shared Surfpool running when stopping Wrangler.
+
+The alarm also polls program signatures, fetches confirmed transactions oldest first,
+and decodes their logs with the existing event decoder. SQLite retains signatures,
+events and cover outcomes after accounts close. Each transaction's events, cover
+updates and cursor commit atomically; missing transactions retry without advancing
+past them. Failed transactions contribute no events. Indexing failures and keeper
+action failures are handled independently.
+
+Read API: `GET /covers?owner=<address>`, `GET /vault/0/activity?limit=50`
+(vault 1 is DEMO; limit 0–100), and `GET /stats`. All three return JSON with
+open CORS and `Cache-Control: public, max-age=5`. Token amounts and timestamps
+are decimal strings to preserve integer precision. History requires an RPC that
+retains program transactions. Stats aggregate retained events in memory for MVP
+traffic; SQL rollups will be needed as history grows. See `T30-LOCAL-CHECK.md`
+for the local paid-cover evidence.
 
 `scripts/surfpool-up.sh` registers all six oracle accounts with `surfnet_streamAccount`. SOL Pyth and the three Chainlink feeds refresh on access; BTC/ETH Pyth may remain stale upstream. No oracle data is fabricated. Restart the fork after time-travel tests before testing live prices.
 
