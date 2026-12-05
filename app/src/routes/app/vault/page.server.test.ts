@@ -3,7 +3,7 @@ vi.mock("$app/environment", () => ({ dev: true }));
 vi.mock("$env/dynamic/private", () => ({ env: {} }));
 import { load } from "./+page.server";
 const read = (fetch: typeof globalThis.fetch) =>
-  load({ fetch, depends: vi.fn() } as Parameters<typeof load>[0]);
+  load({ fetch, depends: vi.fn() } as unknown as Parameters<typeof load>[0]);
 describe("Vault keeper activity", () => {
   it("returns validated activity without leaking endpoint configuration", async () => {
     const fetch = vi.fn().mockResolvedValue(
