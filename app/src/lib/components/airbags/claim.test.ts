@@ -311,3 +311,69 @@ describe("claim rejection", () => {
     expect(mapClaimRejection(null)).toMatch(/did not accept/);
   });
 });
+
+describe("overlapping claim reconciliations", () => {
+  const second: PendingClaim = { ...claim, signature: "signature-b", lastValidBlockHeight: "900" };
+
+  it("never clears a newer claim's guard, so no extra trigger is sent", async () => {
+    const local = storage();
+    const send = vi.fn(async () => {});
+    await submitClaimOnce(local, owner, claim.cover, async () => claim, send);
+
+    // An older reconciliation of claim A is still waiting on its RPC reads.
+    let releaseStatus = () => {};
+    let reads = 0;
+    const slow = reconcilePendingClaim(local, claim, {
+      readStatus: () =>
+        ++reads === 1
+          ? new Promise((resolve) => (releaseStatus = () => resolve(null)))
+          : Promise.resolve(null),
+      getBlockHeight: async () => 501n,
+    });
+
+    // Meanwhile another reconciliation expires A and a new claim B is sent.
+    expect(
+      await reconcilePendingClaim(local, claim, {
+        readStatus: async () => null,
+        getBlockHeight: async () => 501n,
+      })
+    ).toEqual({ kind: "expired" });
+    await submitClaimOnce(local, owner, claim.cover, async () => second, send);
+    expect(send).toHaveBeenCalledTimes(2);
+
+    releaseStatus();
+    expect(await slow).toEqual({ kind: "pending" });
+
+    expect(readPendingClaim(local, owner, claim.cover)).toEqual(second);
+    expect(await submitClaimOnce(local, owner, claim.cover, async () => second, send)).toBe(false);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not report an old claim's final status as the outcome while a newer claim is pending", async () => {
+    const local = storage();
+    await submitClaimOnce(
+      local,
+      owner,
+      claim.cover,
+      async () => second,
+      async () => {}
+    );
+
+    const result = await reconcilePendingClaim(local, claim, {
+      readStatus: async () => ({ err: null, confirmationStatus: "confirmed" }),
+      getBlockHeight: async () => 400n,
+    });
+
+    expect(result).toEqual({ kind: "pending" });
+    expect(readPendingClaim(local, owner, claim.cover)).toEqual(second);
+  });
+
+  it("still settles when its own record was already cleared by another tab", async () => {
+    const local = storage();
+    const result = await reconcilePendingClaim(local, claim, {
+      readStatus: async () => ({ err: null, confirmationStatus: "confirmed" }),
+      getBlockHeight: async () => 400n,
+    });
+    expect(result).toEqual({ kind: "paid" });
+  });
+});

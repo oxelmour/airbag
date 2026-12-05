@@ -50,6 +50,8 @@
   }
 
   const live = $derived(cover.state === "active" || cover.state === "claimable");
+  // A pending cover is not active yet, but its distance to the limit is already useful.
+  const showsMeter = $derived(live || cover.state === "pending");
   const priceAge = $derived(
     cover.currentPriceTs === undefined ? undefined : Math.max(0, now - cover.currentPriceTs)
   );
@@ -67,7 +69,7 @@
     <Chip variant={statusVariants[cover.state]}>{statusLabels[cover.state]}</Chip>
   </div>
 
-  {#if live}
+  {#if showsMeter}
     {#if cover.currentPrice !== undefined && cover.distanceBps !== undefined}
       <div>
         <div class="mb-1 flex justify-between gap-2 font-mono text-xs text-muted">
@@ -78,6 +80,7 @@
           <span>{(cover.distanceBps / 100).toFixed(2)}% from limit</span>
         </div>
         <Meter
+          label={cover.state === "pending" ? "Distance to limit (not active yet)" : undefined}
           value={cover.distanceMeter ?? 0}
           startLabel="10%+ away"
           endLabel="Limit"

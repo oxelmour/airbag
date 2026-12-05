@@ -179,8 +179,12 @@ export async function reconcilePendingClaim(
     getBlockHeight: () => Promise<bigint>;
   }
 ): Promise<ClaimOutcome> {
+  // Compare-and-delete: only the exact record this reconciliation started from may be
+  // cleared. A newer attempt for the same cover keeps its guard and the outcome stays unknown.
   const settle = (outcome: ClaimOutcome): ClaimOutcome => {
-    storage.removeItem(claimKey(claim.owner, claim.cover));
+    const stored = readPendingClaim(storage, claim.owner, claim.cover);
+    if (stored && stored.signature !== claim.signature) return { kind: "pending" };
+    if (stored) storage.removeItem(claimKey(claim.owner, claim.cover));
     return outcome;
   };
   const decide = (status: SignatureStatus): ClaimOutcome | undefined => {
