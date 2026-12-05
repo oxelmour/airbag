@@ -1,6 +1,7 @@
 // Shared SDK entrypoint. Regenerate the Codama client with `pnpm gen` from the repo root.
 export const SDK_PACKAGE = "@airbag/sdk";
 export { default as localnetDeployment } from "../../../deployments/localnet.json";
+export { default as devnetDeployment } from "../../../deployments/devnet.json";
 export {
   ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
   TOKEN_PROGRAM_ADDRESS,
