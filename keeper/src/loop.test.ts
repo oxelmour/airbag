@@ -10,11 +10,97 @@ import {
   getAssetEncoder,
   getCoverEncoder,
   getPriceTapeEncoder,
+  getSetDemoPriceInstructionDataDecoder,
   localnetDeployment,
 } from "@airbag/sdk";
 import { runTick } from "./loop.js";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function demoSnapshot(keeperAddress: string) {
+  const deployment = {
+    ...localnetDeployment,
+    keeper: keeperAddress,
+    assets: [localnetDeployment.assets[3]],
+  };
+  const demoAsset = getAssetEncoder().encode({
+    assetId: 3,
+    kind: 1,
+    vault: address(deployment.vaults[1].vault),
+    pythAccount: address(deployment.program),
+    pythOwner: address(deployment.program),
+    pythFeedId: Array(32).fill(0),
+    chainlinkAccount: address(deployment.program),
+    chainlinkOwner: address(deployment.program),
+    tape: address(deployment.assets[0].tape),
+    volatilityBps: 8000,
+    bump: 255,
+  });
+  const tape = Buffer.alloc(32786);
+  tape.set(
+    getPriceTapeEncoder().encode({
+      assetId: 3,
+      head: 1,
+      count: 1,
+      lastTsPyth: 0,
+      lastTsChainlink: 0,
+      lastTsDemo: 1796259380,
+    })
+  );
+  tape.writeBigUInt64LE(15_000_000_000n, 18);
+  tape.writeUInt32LE(1796259380, 26);
+  tape.writeUInt8(2, 30);
+  const clock = Buffer.alloc(40);
+  clock.writeBigInt64LE(1796259400n, 32);
+  const raw = (bytes: ArrayLike<number>, owner = deployment.program) => ({
+    data: [Buffer.from(bytes).toString("base64"), "base64"],
+    owner,
+    lamports: 1000000,
+    executable: false,
+    rentEpoch: 0,
+    space: bytes.length,
+  });
+  const wires: string[] = [];
+  vi.spyOn(Math, "random").mockReturnValue(1);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url, init) => {
+      const request = JSON.parse(init.body);
+      let result: unknown;
+      switch (request.method) {
+        case "getMultipleAccounts":
+          result = {
+            context: { slot: 1 },
+            value:
+              request.params[0].length === 1
+                ? [raw(demoAsset)]
+                : [raw(tape), raw(clock, "SysvarC1ock11111111111111111111111111111111")],
+          };
+          break;
+        case "getProgramAccounts":
+          result = [];
+          break;
+        case "getLatestBlockhash":
+          result = {
+            context: { slot: 1 },
+            value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1000 },
+          };
+          break;
+        case "sendTransaction":
+          wires.push(request.params[0]);
+          result = "1".repeat(64);
+          break;
+        default:
+          throw new Error(`Unexpected RPC ${request.method}`);
+      }
+      return Response.json({ jsonrpc: "2.0", id: request.id, result });
+    })
+  );
+  return { deployment, wires };
+}
 
 it("observes a covered asset from an RPC snapshot and retries on a later tick after NothingNew", async () => {
   const keeper = await generateKeyPairSigner();
@@ -150,7 +236,7 @@ it("observes a covered asset from an RPC snapshot and retries on a later tick af
   );
   const cache = { get: () => undefined, put: () => {} };
   for (let i = 0; i < 2; i++)
-    await runTick("http://localhost:8899", keeper, deployment, cache, () => {}, {
+    await runTick("http://localhost:8899", keeper, undefined, deployment, cache, () => {}, {
       record: sample,
       submitted: () => {},
     });
@@ -172,4 +258,43 @@ it("observes a covered asset from an RPC snapshot and retries on a later tick af
   expect(Array.from(update.instructions[0].data!)).toEqual([7, 160, 15]);
   expect(update.staticAccounts).toContain(deployment.assets[0].asset);
   expect(update.staticAccounts).toContain(deployment.config);
+});
+
+it("signs DEMO price steps with the demo authority and keeps the keeper as fee payer", async () => {
+  const keeper = await generateKeyPairSigner();
+  const demoAuthority = await generateKeyPairSigner();
+  const { deployment, wires } = demoSnapshot(keeper.address);
+  await runTick(
+    "http://localhost:8899",
+    keeper,
+    demoAuthority,
+    deployment,
+    { get: () => undefined, put: () => {} },
+    () => {}
+  );
+  expect(wires).toHaveLength(1);
+  const transaction = getTransactionDecoder().decode(Buffer.from(wires[0], "base64"));
+  const message = getCompiledTransactionMessageDecoder().decode(transaction.messageBytes);
+  if (message.version !== 0) throw new Error("Expected Surfpool v0 transaction");
+  expect(message.staticAccounts.slice(0, 2)).toEqual([keeper.address, demoAuthority.address]);
+  expect(message.instructions).toHaveLength(1);
+  expect(getSetDemoPriceInstructionDataDecoder().decode(message.instructions[0].data!).price).toBe(
+    15_022_500_000n
+  );
+});
+
+it("skips DEMO price steps without an authority signer", async () => {
+  const keeper = await generateKeyPairSigner();
+  const { deployment, wires } = demoSnapshot(keeper.address);
+  await expect(
+    runTick(
+      "http://localhost:8899",
+      keeper,
+      undefined,
+      deployment,
+      { get: () => undefined, put: () => {} },
+      () => {}
+    )
+  ).resolves.toBeUndefined();
+  expect(wires).toHaveLength(0);
 });

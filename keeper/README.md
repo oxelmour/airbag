@@ -2,7 +2,7 @@
 
 Run `pnpm bootstrap` against the existing Surfpool on port 8899 first. Do not start a second Surfpool instance.
 
-Create `keeper/.dev.vars` (gitignored) with `SOLANA_RPC_URL`, `KEEPER_SECRET_KEY` (the JSON byte array from the local keeper keypair) and a random `START_SECRET`. Never put the admin or demo authority key in the keeper environment. `CLUSTER` defaults to `localnet`; deployment addresses come from `deployments/localnet.json`. Other clusters fail closed until their deployment files are added.
+Create `keeper/.dev.vars` (gitignored) with `SOLANA_RPC_URL`, `KEEPER_SECRET_KEY` (the JSON byte array from the local keeper keypair), `DEMO_AUTHORITY_SECRET_KEY` (the JSON byte array from the local demo authority keypair), and a random `START_SECRET`. The demo authority signs only DEMO-SOL price steps; keeper actions continue to use the separate keeper key, and the admin key never belongs in the keeper environment. Set the same two Worker secrets for hosted runs. `CLUSTER` defaults to `localnet`; deployment addresses come from `deployments/localnet.json`. Other clusters fail closed until their deployment files are added.
 
 Run `pnpm --filter @airbag/keeper dev`, then POST `/start` with the `x-start-secret` header. Missing or incorrect secrets return 401. Repeated starts preserve the existing alarm. GET `/health` returns the last attempted tick time in Unix milliseconds and each oracle's last recorded tape timestamp and age in seconds; never-observed feeds have null timestamps and ages. Ages use the chain clock plus elapsed wall time, so Surfpool time travel works without negative ages.
 

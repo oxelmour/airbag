@@ -61,8 +61,28 @@ describe("keeper transaction building", () => {
       ).toBe(991337n);
       expect(instruction.accounts?.[3].address).toBe(signer.address);
     }
-    await expect(
-      buildAction({ type: "setDemoPrice", price: 1n }, signer, deployment, [])
-    ).rejects.toThrow("no demo authority");
+    const demoAuthority = await generateKeyPairSigner();
+    const demoAsset = {
+      assetId: 3,
+      tape: address(deployment.assets[3].tape),
+      pythAccount: address(deployment.program),
+      chainlinkAccount: address(deployment.program),
+    } as OracleAsset;
+    const setDemoPrice = await buildAction(
+      { type: "setDemoPrice", price: 15_123_456_789n },
+      signer,
+      deployment,
+      [demoAsset],
+      undefined,
+      demoAuthority
+    );
+    expect(setDemoPrice.accounts?.[0]).toMatchObject({
+      address: demoAuthority.address,
+      role: AccountRole.READONLY_SIGNER,
+    });
+    expect(setDemoPrice.accounts?.[3]).toMatchObject({
+      address: demoAsset.tape,
+      role: AccountRole.WRITABLE,
+    });
   });
 });

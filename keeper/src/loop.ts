@@ -35,6 +35,7 @@ export const deploymentFor = (cluster = "localnet"): Deployment => {
 export async function runTick(
   rpcUrl: string,
   keeper: TransactionSigner,
+  demoAuthority: TransactionSigner | undefined,
   deployment: Deployment,
   nonceCache: { get(key: string): string | undefined; put(key: string, nonce: string): void },
   recordHealth: (feeds: FeedHealth[], chainTime: number) => void,
@@ -125,8 +126,21 @@ export async function runTick(
       program
     ),
   }));
+  const demoTape = tapes.find((tape) => tape.assetId === 3);
+  const lastDemoEntry = demoTape?.entries
+    .slice()
+    .reverse()
+    .find((entry) => entry.source === 2);
+  const demo =
+    demoAuthority && demoTape
+      ? {
+          price: lastDemoEntry?.price ?? 15_000_000_000n,
+          lastUpdateTs: BigInt(demoTape.lastTsDemo),
+          random: Math.random(),
+        }
+      : undefined;
   for (const action of [
-    ...decideTick({ now, feeds, tapes, covers: covers.map((c) => c.value) }),
+    ...decideTick({ now, feeds, tapes, covers: covers.map((c) => c.value), demo }),
     ...updates,
   ]) {
     try {
@@ -187,7 +201,7 @@ export async function runTick(
               asset: address(deployment.assets.find((a) => a.assetId === action.assetId)!.asset),
               volBps: action.volBps,
             })
-          : await buildAction(action, keeper, deployment, assets, settlement);
+          : await buildAction(action, keeper, deployment, assets, settlement, demoAuthority);
       const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
       // shortcut: v0 matches Surfpool and the smoke script; upgrade when the local runtime supports v1.
       const message = pipe(
