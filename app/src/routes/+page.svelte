@@ -8,7 +8,34 @@
   import HairlineFigure from "$lib/components/landing/HairlineFigure.svelte";
   import LandingNav from "$lib/components/landing/LandingNav.svelte";
   import LandingFooter from "$lib/components/landing/LandingFooter.svelte";
-  import { steps, markets, rules, stats, exposure, glossary, questions, docsUrl, githubUrl } from "$lib/components/landing/content";
+  import { steps, rules, stats, exposure, glossary, questions, docsUrl, githubUrl } from "$lib/components/landing/content";
+
+  import { onMount } from "svelte";
+  import { MARKETS, readLandingMarkets, type Market } from "$lib/protect/market";
+  import { buildMarketRow, type LandingSnapshot } from "$lib/components/landing/live";
+  import { startPolling } from "$lib/components/airbags/poll";
+
+  let snapshots = $state.raw<Partial<Record<Market, LandingSnapshot>>>({});
+  let now = $state(0);
+  const markets = $derived((Object.keys(MARKETS) as Market[]).map((market) => buildMarketRow(market, snapshots[market], now)));
+  const hero = $derived(markets[0]);
+  onMount(() => {
+    now = Math.floor(Date.now() / 1000);
+    const clock = setInterval(() => now = Math.floor(Date.now() / 1000), 1000);
+    let stopped = false;
+    let lastAttempt = 0;
+    const stop = startPolling(async () => {
+      if (Date.now() - lastAttempt < 30_000) return;
+      lastAttempt = Date.now();
+      try {
+        const next = await readLandingMarkets();
+        if (!stopped) snapshots = next;
+      } catch {
+        // Retain the last prices; freshness checks turn them stale when they age out.
+      }
+    }, 30_000, document);
+    return () => { stopped = true; stop(); clearInterval(clock); };
+  });
 
   const venues = [["Perps", "Jupiter"], ["Perps", "Pacifica"], ["Perps", "Phoenix"], ["Oracle", "Pyth"], ["Oracle", "Chainlink"], ["Devnet", "DEMO-SOL"]];
   const timeline = [["T+0:00", "Buy cover"], ["T+2:00", "Cover active"], ["T+2:10", "Simulate wick"], ["T+2:20", "Paid 60.00 aUSDC"]];
@@ -35,11 +62,11 @@
       <div class="hero-panel">
         <figure class="cushion"><HairlineFigure kind="cushion" label="Seven price candles above cushions that catch their wicks" /><figcaption class="micro">:: Fig. 01 · A cushion under the wick</figcaption></figure>
         <div class="cover-card">
-          <div class="cover-head"><span class="mono">SOL LONG · JUPITER</span><span class="status">Protected</span></div>
-          <dl class="cover-facts">{#each [["Limit", "$136.00"], ["Distance", "−4.81%"], ["Premium", "4.00 aUSDC"], ["Expires in", "23h 41m"]] as [label, value] (label)}<div><dt>{label}</dt><dd>{value}</dd></div>{/each}</dl>
-          <div class="cover-payout"><span>Pays on touch</span><strong>60.00 aUSDC</strong></div>
+          <div class="cover-head"><span class="mono">SOL LONG · 24H</span><span class="status">{hero.status}</span></div>
+          <dl class="cover-facts">{#each [["Oracle price", hero.price], ["Limit (−5%)", hero.limit], ["Premium", `${hero.premium} aUSDC`], ["Window", "24h"]] as [label, value] (label)}<div><dt>{label}</dt><dd>{value}</dd></div>{/each}</dl>
+          <div class="cover-payout"><span>Pays on touch</span><strong>100.00 aUSDC</strong></div>
         </div>
-        <p class="micro hero-example">Example numbers, not live · Test aUSDC</p>
+        <p class="micro hero-example">Live devnet oracle price · Test aUSDC</p>
       </div>
     </section>
 
@@ -59,10 +86,10 @@
     </div></section>
 
     <section id="markets" class="section" aria-labelledby="markets-title"><div class="wrap">
-      <div class="section-header"><div><Tag>Markets</Tag><h2 id="markets-title"><span>Three markets.</span><span>One demo.</span></h2></div><p class="lead">Example 24-hour long cover, limit 5% below the oracle price.</p></div>
-      <div class="market-meta"><span class="mono desktop-only">Long cover · 24H window · Limit −5%</span><span class="example-label">Example numbers, not live</span></div>
-      <table class="market-table"><caption class="sr-only">Illustrative market quotes and vault exposure caps, not live</caption><thead><tr><th scope="col">Market</th><th scope="col">Oracle price</th><th scope="col">Limit (−5%)</th><th scope="col">Premium per 100</th><th scope="col">Exposure cap</th><th scope="col">Status</th></tr></thead><tbody>
-        {#each markets as market (market.name)}<tr><th scope="row"><a href={market.demo ? "/app/demo" : "/app/protect"}><span class="market-pixel" class:demo-pixel={market.demo} aria-hidden="true"></span><span>{market.name}<small>{market.demo ? "Demo oracle · Devnet" : "Pyth · Chainlink"}</small></span></a></th><td data-label="Price">{market.price}</td><td data-label="Limit">{market.limit}</td><td data-label="Premium / 100">{market.premium}<span class="unit"> aUSDC</span></td><td class="cap-cell">{market.cap} aUSDC</td><td class="status-cell"><span class="status" class:demo-status={market.demo}>{market.demo ? "Demo" : "Open"}</span></td></tr>{/each}
+      <div class="section-header"><div><Tag>Markets</Tag><h2 id="markets-title"><span>Three markets.</span><span>One demo.</span></h2></div><p class="lead">Example long cover: 24 hours (DEMO: 5 minutes), limit 5% below the oracle price.</p></div>
+      <div class="market-meta"><span class="mono desktop-only">Long cover · 24H window · Limit −5%</span><span class="example-label">Live devnet oracle price · Test aUSDC</span></div>
+      <table class="market-table"><caption class="sr-only">Live devnet oracle prices and example long cover premiums in test aUSDC</caption><thead><tr><th scope="col">Market</th><th scope="col">Oracle price</th><th scope="col">Limit (−5%)</th><th scope="col">Premium per 100</th><th scope="col">Exposure cap</th><th scope="col">Status</th></tr></thead><tbody>
+        {#each markets as market (market.name)}<tr><th scope="row"><a href={market.demo ? "/app/demo" : "/app/protect"}><span class="market-pixel" class:demo-pixel={market.demo} aria-hidden="true"></span><span>{market.name}<small>{market.demo ? "Demo oracle · Devnet" : "Pyth · Chainlink"}</small></span></a></th><td data-label="Price">{market.price}</td><td data-label="Limit">{market.limit}</td><td data-label="Premium / 100">{market.premium}<span class="unit"> aUSDC</span></td><td class="cap-cell">{market.cap} aUSDC</td><td class="status-cell"><span class="status" class:demo-status={market.demo}>{market.status}</span></td></tr>{/each}
       </tbody></table>
       <p class="table-note market-note">Exposure cap: 25% of the vault per asset and side (25,000 aUSDC main, 2,500 aUSDC DEMO). Each cover pays at most 1,000 aUSDC, up to 100% of margin. DEMO covers last 5 minutes.</p>
     </div></section>
@@ -166,6 +193,9 @@
   .example-label { background: color-mix(in srgb, var(--color-gold) 28%, var(--color-bg)); font-size: 10px; padding: 4px 8px; text-transform: uppercase; white-space: nowrap; }
   .market-table th, .market-table td { padding: 16px; border-bottom: 1px solid var(--color-border); font-weight: 400; }
   .market-table thead th { padding-top: 13px; padding-bottom: 13px; font-size: 11px; }
+  .market-table { table-layout: fixed; }
+  .market-table .status { white-space: normal; height: 30px; align-items: center; }
+  .cover-head .status { width: 130px; height: 24px; align-items: center; }
   .market-table tbody th { width: 25%; font-size: 14px; }
   .market-table tbody th a { display: flex; align-items: center; gap: 12px; }
   .market-table small { display: block; margin-top: 4px; font: 10px/1 var(--font-mono); text-transform: uppercase; color: var(--color-muted); }
@@ -293,7 +323,8 @@
     .market-table, .market-table tbody { display: block; }
     .market-table thead { display: none; }
     .market-table tr { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 12px; background: var(--color-surface); position: relative; }
-    .market-table tbody th { width: 100%; grid-column: 1/-1; padding: 12px; padding-right: 72px; }
+    .market-table .status { width: 104px; height: 24px; font-size: 9px; }
+    .market-table tbody th { width: 100%; grid-column: 1/-1; padding: 12px; padding-right: 128px; }
     .market-table td { display: flex; flex-direction: column; gap: 8px; padding: 12px 8px; font-size: 14px; border: 0; }
     .market-table td[data-label]::before { content: attr(data-label); font-size: 9px; text-transform: uppercase; color: var(--color-muted); }
     .market-table td.cap-cell { display: none; }

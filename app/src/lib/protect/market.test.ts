@@ -19,7 +19,14 @@ import chainlinkSol from "../../../../programs/airbag/tests/fixtures/chainlink-s
 import chainlinkBtc from "../../../../programs/airbag/tests/fixtures/chainlink-btc.json";
 import chainlinkEth from "../../../../programs/airbag/tests/fixtures/chainlink-eth.json";
 import { DEFAULT_PARAMETERS, previewProtection } from "./quote";
-import { MARKETS, freshPrice, pollMarket, readMarket, type Market } from "./market";
+import {
+  MARKETS,
+  freshPrice,
+  pollMarket,
+  readMarket,
+  readLandingMarkets,
+  type Market,
+} from "./market";
 
 const NOW = 1_796_313_600;
 const key = address("11111111111111111111111111111111");
@@ -148,6 +155,45 @@ async function mockMarket(market: Market = "SOL") {
 afterEach(() => vi.useRealTimers());
 
 describe("Protect RPC reads", () => {
+  it("reads six landing feeds, four assets, config and the demo tape in one RPC request", async () => {
+    const mocks = await Promise.all((["SOL", "BTC", "ETH", "DEMO-SOL"] as const).map(mockMarket));
+    const map = new Map(mocks.flatMap((mock) => [...mock.map]));
+    const tape = new Uint8Array(18 + 2048 * 16);
+    tape.set(
+      getPriceTapeEncoder().encode({
+        assetId: 3,
+        head: 1,
+        count: 1,
+        lastTsPyth: 0,
+        lastTsChainlink: 0,
+        lastTsDemo: NOW - 1,
+      })
+    );
+    const view = new DataView(tape.buffer);
+    view.setBigUint64(18, 5700000000n, true);
+    view.setUint32(26, NOW - 1, true);
+    tape[30] = 2;
+    map.set(mocks[3].tapePda, account(tape));
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      expect(url).toBe("/api/rpc");
+      const body = JSON.parse(String(init?.body));
+      expect(body.method).toBe("getMultipleAccounts");
+      expect(body.params[0]).toHaveLength(12);
+      return Response.json({
+        result: { value: body.params[0].map((a: string) => map.get(a) ?? null) },
+      });
+    });
+    const result = await readLandingMarkets(fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    for (const market of ["SOL", "BTC", "ETH"] as const) {
+      expect(result[market].prices.some((p) => p.source === "Chainlink")).toBe(true);
+      expect(result[market].parameters.volBps).toBe(12000);
+      expect(result[market].volatilityOnChain).toBe(true);
+    }
+    expect(result["DEMO-SOL"].prices).toEqual([
+      { source: "Demo tape", value: 5700000000n, publishTime: NOW - 1 },
+    ]);
+  });
   it.each(["SOL", "BTC", "ETH"] as const)(
     "reads %s oracle fixtures and generated Asset/Config data through the proxy",
     async (market) => {
