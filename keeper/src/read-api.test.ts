@@ -2,6 +2,40 @@ import { expect, it, vi } from "vitest";
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 import worker, { type Env } from "./worker.js";
 
+it("opens CORS for health like cover reads while keeping start private", async () => {
+  const env = {
+    START_SECRET: "test-only",
+    KEEPER: {
+      getByName: () => ({
+        covers: async () => [],
+        health: async () => ({ lastTickTime: null }),
+        start: async () => ({ started: true }),
+      }),
+    },
+  } as unknown as Env;
+  const fetch = (path: string, method = "GET", headers = {}) =>
+    worker.fetch(new Request(`http://localhost${path}`, { method, headers }), env);
+  const covers = await fetch("/covers?owner=11111111111111111111111111111111");
+  const health = await fetch("/health");
+  expect(health.status).toBe(200);
+  expect(await health.json()).toEqual({ lastTickTime: null });
+  expect(health.headers.get("access-control-allow-origin")).toBe("*");
+  expect(health.headers.get("access-control-allow-origin")).toBe(
+    covers.headers.get("access-control-allow-origin")
+  );
+  const options = await fetch("/health", "OPTIONS");
+  expect(options.status).toBe(204);
+  expect(options.headers.get("access-control-allow-origin")).toBe("*");
+  for (const [response, status] of [
+    [await fetch("/start", "POST", { "x-start-secret": "test-only" }), 200],
+    [await fetch("/start", "POST"), 401],
+    [await fetch("/start", "OPTIONS"), 404],
+  ] as const) {
+    expect(response.status).toBe(status);
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+  }
+});
+
 it("serves read routes with CORS, five-second caching and decimal token amounts", async () => {
   const query = vi.fn(async () => ({ payouts: 10000000n }));
   const env = {
