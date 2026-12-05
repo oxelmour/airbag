@@ -32,6 +32,8 @@ use crate::{
 };
 
 const BUY_COVER_DATA_LEN: usize = 8 + 1 + 8 + 8 + 8 + 8;
+// Oracle wall time can lead the chain clock; tolerate at most 30 seconds.
+const MAX_FUTURE_SKEW_SECS: i64 = 30;
 const CONFIG_ADDRESS_AND_BUMP: ([u8; 32], u8) =
     ed25519::derive_program_address(&[CONFIG_SEED], crate::ID.as_array());
 
@@ -408,10 +410,9 @@ fn demo_tape_price(
 
 fn is_fresh(publish_ts: i64, now: i64, max_staleness: i64) -> bool {
     publish_ts >= 0
-        && now >= publish_ts
         && now
             .checked_sub(publish_ts)
-            .is_some_and(|age| age <= max_staleness)
+            .is_some_and(|age| age >= -MAX_FUTURE_SKEW_SECS && age.max(0) <= max_staleness)
 }
 
 fn validate_limit(spot: u64, limit: u64, side: u8, min_distance_bps: u16) -> ProgramResult {

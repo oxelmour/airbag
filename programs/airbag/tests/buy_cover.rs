@@ -465,6 +465,65 @@ fn paused_config_rejects_cover_purchase_with_paused_error() {
 }
 
 #[test]
+fn chainlink_purchase_accepts_bounded_future_skew_and_preserves_staleness_limit() {
+    for (offset, accepted) in [
+        (20_i64, true),
+        (30, true),
+        (31, false),
+        (-120, true),
+        (-121, false),
+    ] {
+        let mut fixture = Fixture::new();
+        let now = TEST_TS + 20;
+        let mut pyth = fixture.svm.get_account(&fixture.pyth).unwrap();
+        pyth.data[93..101].copy_from_slice(&(now - 121).to_le_bytes());
+        fixture.svm.set_account(fixture.pyth, pyth).unwrap();
+        let mut chainlink = fixture.svm.get_account(&fixture.chainlink).unwrap();
+        chainlink.data[208..212]
+            .copy_from_slice(&u32::try_from(now + offset).unwrap().to_le_bytes());
+        fixture
+            .svm
+            .set_account(fixture.chainlink, chainlink)
+            .unwrap();
+        let instruction =
+            fixture.buy_instruction(61, 0, 14_250_000_000, 14_400, 100_000_000, u64::MAX);
+        let vault_before = fixture.svm.get_account(&fixture.vault);
+        let tokens_before = fixture.svm.get_account(&fixture.buyer_token.pubkey());
+        let result = send_transaction(
+            &mut fixture.svm,
+            &fixture.payer,
+            &[instruction],
+            &[&fixture.buyer],
+        );
+        if accepted {
+            assert!(
+                result.transaction_error.is_none(),
+                "offset={offset}; logs={:?}",
+                result.logs
+            );
+            assert!(fixture
+                .svm
+                .get_account(&fixture.cover_address(61))
+                .is_some());
+        } else {
+            assert_eq!(
+                result.error_code,
+                Some(airbag::errors::AirbagError::StalePrice as u32)
+            );
+            assert_eq!(fixture.svm.get_account(&fixture.vault), vault_before);
+            assert_eq!(
+                fixture.svm.get_account(&fixture.buyer_token.pubkey()),
+                tokens_before
+            );
+            assert!(fixture
+                .svm
+                .get_account(&fixture.cover_address(61))
+                .is_none());
+        }
+    }
+}
+
+#[test]
 fn stale_oracle_prices_reject_cover_purchase_with_stale_price_error() {
     let mut fixture = Fixture::new();
     let stale_ts = TEST_TS - 200;

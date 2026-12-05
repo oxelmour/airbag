@@ -44,3 +44,9 @@ Pause coverage combines existing paused trigger/expire/withdraw tests with the s
 - `buy_cover::sweep::observe_ignores_chainlink_timestamp_padding`: decode a u32 timestamp at byte 208 while ignoring nonzero padding at 212–215, including the u32 maximum; oracle prices still normalize correctly. Chainlink timestamps cannot overflow the tape u32; Pyth out-of-range timestamp rejection remains tested.
 - `buy_cover::future_observed_touch_waits_for_onchain_clock_before_paying`: observe accepts a future touch, trigger preserves all state and returns NoTouch before that timestamp, then pays at the exact timestamp; both sides and both oracle sources are covered. The shared touch scan also serves expiry, whose post-expiry clock already exceeds the active window.
 - Real SOL/BTC/ETH oracle account fixtures remain unchanged and are exercised by parser and LiteSVM observation tests.
+
+## F14 bounded oracle clock skew
+
+- `buy_cover::chainlink_purchase_accepts_bounded_future_skew_and_preserves_staleness_limit`: with Pyth stale, Chainlink at +20 s and +30 s succeeds, +31 s returns `StalePrice`, 120 s old succeeds, and 121 s old returns `StalePrice` without creating a Cover or changing the vault/buyer tokens.
+- Purchase freshness is shared by Pyth, Chainlink and DEMO tape prices: up to 30 s ahead is treated as age zero; the configured 120 s staleness limit is unchanged. `observe` already accepts future publications and needs no change; DEMO writes use the chain clock.
+- F02's `future_observed_touch_waits_for_onchain_clock_before_paying` still covers both sides and both oracle sources: recording a future price never permits settlement before its timestamp. Trigger/expiry touch scanning is unchanged.
