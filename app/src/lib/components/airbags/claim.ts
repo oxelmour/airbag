@@ -87,9 +87,13 @@ export async function buildTriggerInstruction(input: {
 }
 
 /**
- * Fail-closed claim record. It is written before the trigger is sent and removed only
- * once the outcome is known, so a reload, a retry or a second tab cannot send twice.
+ * Fail-closed record of a sent cover transaction. It is written before the transaction is
+ * sent and removed only once the outcome is known, so a reload, a retry or a second tab
+ * cannot send twice. `action` is absent for a claim (the `trigger` My Airbags sends) and
+ * "wick" for the Simulate screen's `simulate_wick`; each action has its own record per cover.
  */
+export type PendingAction = "claim" | "wick";
+
 export type PendingClaim = {
   version: 1;
   owner: string;
@@ -97,6 +101,7 @@ export type PendingClaim = {
   nonce: string;
   signature: string;
   lastValidBlockHeight: string;
+  action?: PendingAction;
 };
 
 type ClaimStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -106,8 +111,8 @@ type SignatureStatus = {
   confirmationStatus?: string | null;
 } | null;
 
-function claimKey(owner: string, cover: string) {
-  return `airbag:pending-claim:${owner}:${cover}`;
+function claimKey(owner: string, cover: string, action: PendingAction = "claim") {
+  return `airbag:pending-${action}:${owner}:${cover}`;
 }
 
 function isDigits(value: unknown): value is string {
@@ -117,15 +122,17 @@ function isDigits(value: unknown): value is string {
 export function readPendingClaim(
   storage: ClaimStorage,
   owner: string,
-  cover: string
+  cover: string,
+  action: PendingAction = "claim"
 ): PendingClaim | undefined {
-  const serialized = storage.getItem(claimKey(owner, cover));
+  const serialized = storage.getItem(claimKey(owner, cover, action));
   if (serialized === null) return undefined;
+  const label = action === "wick" ? "wick" : "claim";
   let value: unknown;
   try {
     value = JSON.parse(serialized);
   } catch {
-    throw new Error("A pending claim could not be read; clear browser storage to continue.");
+    throw new Error(`A pending ${label} could not be read; clear browser storage to continue.`);
   }
   const claim = value as Record<string, unknown> | null;
   if (
@@ -134,32 +141,46 @@ export function readPendingClaim(
     claim.version !== 1 ||
     claim.owner !== owner ||
     claim.cover !== cover ||
+    (claim.action ?? "claim") !== action ||
     !isDigits(claim.nonce) ||
     typeof claim.signature !== "string" ||
     claim.signature.length > 100 ||
     !isDigits(claim.lastValidBlockHeight)
   ) {
-    throw new Error("A pending claim is invalid; clear browser storage to continue.");
+    throw new Error(`A pending ${label} is invalid; clear browser storage to continue.`);
   }
   return claim as PendingClaim;
 }
 
-/** Returns false, without sending, when an earlier claim for this cover is unresolved. */
+/** Returns false, without sending, when an earlier send of this action for the cover is unresolved. */
 export async function submitClaimOnce(
   storage: ClaimStorage,
   owner: string,
   cover: string,
   prepare: () => Promise<PendingClaim>,
-  submit: (claim: PendingClaim) => Promise<void>
+  submit: (claim: PendingClaim) => Promise<void>,
+  action: PendingAction = "claim"
 ) {
-  if (readPendingClaim(storage, owner, cover)) return false;
+  if (readPendingClaim(storage, owner, cover, action)) return false;
   const claim = await prepare();
-  if (claim.owner !== owner || claim.cover !== cover) {
+  if (claim.owner !== owner || claim.cover !== cover || (claim.action ?? "claim") !== action) {
     throw new Error("Prepared claim does not match this cover.");
   }
-  if (readPendingClaim(storage, owner, cover)) return false;
-  storage.setItem(claimKey(owner, cover), JSON.stringify(claim));
+  if (readPendingClaim(storage, owner, cover, action)) return false;
+  storage.setItem(claimKey(owner, cover, action), JSON.stringify(claim));
   await submit(claim);
+  return true;
+}
+
+/**
+ * Compare-and-delete: removes the record only if it still holds the signature `claim` started
+ * from. Use it when chain state (not a signature status) shows the action's effect.
+ */
+export function clearPendingClaim(storage: ClaimStorage, claim: PendingClaim) {
+  const action = claim.action ?? "claim";
+  const stored = readPendingClaim(storage, claim.owner, claim.cover, action);
+  if (!stored || stored.signature !== claim.signature) return false;
+  storage.removeItem(claimKey(claim.owner, claim.cover, action));
   return true;
 }
 
@@ -181,10 +202,11 @@ export async function reconcilePendingClaim(
 ): Promise<ClaimOutcome> {
   // Compare-and-delete: only the exact record this reconciliation started from may be
   // cleared. A newer attempt for the same cover keeps its guard and the outcome stays unknown.
+  const action = claim.action ?? "claim";
   const settle = (outcome: ClaimOutcome): ClaimOutcome => {
-    const stored = readPendingClaim(storage, claim.owner, claim.cover);
+    const stored = readPendingClaim(storage, claim.owner, claim.cover, action);
     if (stored && stored.signature !== claim.signature) return { kind: "pending" };
-    if (stored) storage.removeItem(claimKey(claim.owner, claim.cover));
+    if (stored) storage.removeItem(claimKey(claim.owner, claim.cover, action));
     return outcome;
   };
   const decide = (status: SignatureStatus): ClaimOutcome | undefined => {
