@@ -14,7 +14,12 @@ import {
   type Base64EncodedBytes,
   type Signature,
 } from "@solana/kit";
-import { localnetDeployment, findCoverPda, getSetVolatilityInstruction } from "@airbag/sdk";
+import {
+  devnetDeployment,
+  localnetDeployment,
+  findCoverPda,
+  getSetVolatilityInstruction,
+} from "@airbag/sdk";
 import {
   decodeAsset,
   decodeTape,
@@ -28,8 +33,9 @@ import { buildAction, purchaseNonce, type Deployment } from "./transactions.js";
 
 export type FeedHealth = { assetId: number; source: string; lastObservedTimestamp: number | null };
 export const deploymentFor = (cluster = "localnet"): Deployment => {
-  if (cluster !== "localnet") throw new Error("No deployment file for cluster");
-  return localnetDeployment;
+  if (cluster === "localnet") return localnetDeployment;
+  if (cluster === "devnet") return devnetDeployment;
+  throw new Error("No deployment file for cluster");
 };
 
 export async function runTick(
