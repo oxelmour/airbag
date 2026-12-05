@@ -413,25 +413,29 @@
     return true;
   }
 
-  async function checkPendingPurchase() {
-    const purchase = pendingPurchase;
-    if (
-      !purchase ||
-      checkingPending ||
-      purchase.owner !== wallet.state.address
-    ) {
-      return;
-    }
+  async function resolvePendingPurchase(purchase: PendingCoverPurchase) {
+    if (checkingPending) return false;
     checkingPending = true;
     pendingError = "";
     try {
-      applyPurchaseResolution(purchase, await reconcilePurchase(purchase));
-    } catch (error) {
-      pendingError =
-        error instanceof Error ? error.message : "Purchase status is unavailable; check again.";
+      return applyPurchaseResolution(purchase, await reconcilePurchase(purchase));
+    } catch {
+      if (
+        pendingPurchase?.owner === purchase.owner &&
+        pendingPurchase.nonce === purchase.nonce
+      ) {
+        pendingError = "Purchase status is unavailable; check again before retrying.";
+      }
+      return false;
     } finally {
       checkingPending = false;
     }
+  }
+
+  async function checkPendingPurchase() {
+    const purchase = pendingPurchase;
+    if (!purchase || purchase.owner !== wallet.state.address) return;
+    await resolvePendingPurchase(purchase);
   }
 
   async function buyAirbag() {
@@ -582,15 +586,13 @@
               (status.confirmationStatus === "confirmed" ||
                 status.confirmationStatus === "finalized")
             ) {
-              applyPurchaseResolution(pending, await reconcilePurchase(pending));
-              return;
+              if (await resolvePendingPurchase(pending)) return;
             }
             if (
               status?.confirmationStatus === "confirmed" ||
               status?.confirmationStatus === "finalized"
             ) {
-              const result = await reconcilePurchase(pending);
-              if (applyPurchaseResolution(pending, result)) return;
+              if (await resolvePendingPurchase(pending)) return;
             }
             await new Promise((resolve) => window.setTimeout(resolve, 500));
           }
