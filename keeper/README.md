@@ -30,8 +30,10 @@ action failures are handled independently.
 Read API: `GET /covers?owner=<address>`, `GET /vault/0/activity?limit=50`
 (vault 1 is DEMO; limit 0–100), and `GET /stats`. All three return JSON with
 open CORS and `Cache-Control: public, max-age=5`. Token amounts and timestamps
-are decimal strings to preserve integer precision. History requires an RPC that
-retains program transactions. Stats aggregate retained events in memory for MVP
+are decimal strings to preserve integer precision. Each cover includes its purchase `nonce` as a decimal
+string after verification against its PDA, including CPI purchases and loaded
+addresses. Unverifiable nonces and older indexed covers return `nonce: null`.
+History requires an RPC that retains program transactions. Stats aggregate retained events in memory for MVP
 traffic; SQL rollups will be needed as history grows. See `T30-LOCAL-CHECK.md`
 for the local paid-cover evidence.
 

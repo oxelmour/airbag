@@ -36,6 +36,7 @@ it("retains paid covers across restart, deduplicates signatures and separates va
     premium: 100000n,
     startTs: 120n,
     expiryTs: 420n,
+    nonce: "18446744073709551615",
   };
   store.apply("buy", [bought]);
   store.apply("pay", [
@@ -65,7 +66,11 @@ it("retains paid covers across restart, deduplicates signatures and separates va
   ]);
   store = new EventStore(storage, { asset: "demo" });
   expect(store.cursor()).toBe("deposit");
-  expect(store.covers("buyer")[0]).toMatchObject({ outcome: "paid", premium: 100000n });
+  expect(store.covers("buyer")[0]).toMatchObject({
+    outcome: "paid",
+    premium: 100000n,
+    nonce: "18446744073709551615",
+  });
   expect(store.covers("other")).toEqual([]);
   expect(store.stats()).toMatchObject({
     uniqueBuyers: 1,
@@ -78,5 +83,9 @@ it("retains paid covers across restart, deduplicates signatures and separates va
   expect(store.activity("demo", 50)).toHaveLength(2);
   expect(store.activity("demo", 1)[0]?.signature).toBe("pay");
   expect(store.activity("demo", 0)).toEqual([]);
+  // Payloads written before nonce indexing must still expose an explicit null.
+  db.exec("UPDATE index_covers SET payload = json_remove(payload, '$.nonce')");
+  store = new EventStore(storage, { asset: "demo" });
+  expect(store.covers("buyer")[0]?.nonce).toBeNull();
   db.close();
 });

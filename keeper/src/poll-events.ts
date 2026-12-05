@@ -1,5 +1,7 @@
 import { address, createSolanaRpc, signature, type Signature } from "@solana/kit";
 import { decodeEvents, type KeeperEvent } from "./events.js";
+import { findCoverPda } from "@airbag/sdk";
+import { purchaseNonce } from "./transactions.js";
 
 export async function pollEvents(
   rpcUrl: string,
@@ -36,6 +38,29 @@ export async function pollEvents(
       .send();
     if (!tx?.meta || (!tx.meta.err && !tx.meta.logMessages))
       throw new Error("Transaction logs unavailable");
-    store.apply(sig, tx.meta.err ? [] : decodeEvents(tx.meta.logMessages!));
+    const events = tx.meta.err ? [] : decodeEvents(tx.meta.logMessages!);
+    const message = tx.transaction.message;
+    const keys = [
+      ...message.accountKeys,
+      ...(tx.meta.loadedAddresses?.writable ?? []),
+      ...(tx.meta.loadedAddresses?.readonly ?? []),
+    ];
+    for (const event of events) {
+      if (event.type !== "coverBought") continue;
+      event.nonce = null;
+      for (const ix of [
+        ...message.instructions,
+        ...(tx.meta.innerInstructions ?? []).flatMap((group) => group.instructions),
+      ]) {
+        if (keys[ix.programIdIndex] !== program || keys[ix.accounts[4]] !== event.cover) continue;
+        const nonce = purchaseNonce(ix.data);
+        if (nonce === null) continue;
+        const [derived] = await findCoverPda({ owner: address(event.owner), nonce });
+        if (derived !== event.cover) continue;
+        event.nonce = String(nonce);
+        break;
+      }
+    }
+    store.apply(sig, events);
   }
 }

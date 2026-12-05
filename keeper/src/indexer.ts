@@ -10,6 +10,7 @@ export type IndexedCover = Readonly<{
   premium: bigint;
   startTs: bigint;
   expiryTs: bigint;
+  nonce: string | null;
   state: "open" | "triggered" | "expired";
   outcome: "pending" | "paid" | "expired";
   triggeredAt?: bigint;
@@ -65,6 +66,7 @@ export function applyEvents(
           premium: event.premium,
           startTs: event.startTs,
           expiryTs: event.expiryTs,
+          nonce: event.nonce ?? null,
           state: "open",
           outcome: "pending",
         },
@@ -101,6 +103,7 @@ export function applyEvents(
 export function getCoversByOwner(state: KeeperIndexState, owner: string): IndexedCover[] {
   return Object.values(state.covers)
     .filter((cover) => cover.owner === owner)
+    .map((cover) => ({ ...cover, nonce: cover.nonce ?? null }))
     .reverse();
 }
 

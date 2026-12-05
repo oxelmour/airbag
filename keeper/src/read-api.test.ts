@@ -26,3 +26,18 @@ it("serves read routes with CORS, five-second caching and decimal token amounts"
     expect((await get(path)).status).toBe(400);
   expect((await get("/stats", "OPTIONS")).status).toBe(204);
 });
+
+it("returns decimal purchase nonces and explicit nulls in cover history", async () => {
+  const env = {
+    KEEPER: {
+      getByName: () => ({
+        covers: async () => [{ nonce: "18446744073709551615" }, { nonce: null }],
+      }),
+    },
+  } as unknown as Env;
+  const response = await worker.fetch(
+    new Request("http://localhost/covers?owner=11111111111111111111111111111111"),
+    env
+  );
+  expect(await response.json()).toEqual([{ nonce: "18446744073709551615" }, { nonce: null }]);
+});
