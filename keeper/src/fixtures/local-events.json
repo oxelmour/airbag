@@ -1,0 +1,73 @@
+{
+  "source": "Local Surfpool on port 19999; bootstrap and smoke, 2026-12-05",
+  "transactions": [
+    {
+      "signature": "2omuBycuHPyWSEwzF1Zjr1Yw9bpuMe61MCV84rBmuijj2UE6v8WTzwSpxioZ16KB25YC9LhC5b3YmM68quRq5Ghz",
+      "logs": [
+        "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL invoke [1]",
+        "Program log: CreateIdempotent",
+        "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 5837 of 600000 compute units",
+        "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL success",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 119 of 594163 compute units",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE invoke [1]",
+        "Program 11111111111111111111111111111111 invoke [2]",
+        "Program 11111111111111111111111111111111 success",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 587628 compute units",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE invoke [2]",
+        "Program data: AYs/5EpqTPGOAtRr1FEZbNjs73micA916rDr2EXrECu7xiaFp3q5nTpvrtWhHvO9OnS5fWea0LtwWqE90jSV3MMA5AtUAgAAAADkC1QCAAAAAAAAAAAAAAA=",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE consumed 384 of 586382 compute units",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE success",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE consumed 8068 of 594044 compute units",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE success"
+      ]
+    },
+    {
+      "signature": "3B329m99fKEsKqF2EbfpSF4ytzLAr3RWA3VbzrD3gDqd9H2KjuQB7W8WqP5vFngNcDKEK1rad1fKBB7heUoRvNi9",
+      "logs": [
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE invoke [1]",
+        "Program 11111111111111111111111111111111 invoke [2]",
+        "Program 11111111111111111111111111111111 success",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 172694 compute units",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE invoke [2]",
+        "Program data: A0/KBSDnO5uAVJIAW1TIsToefryz8PJuc/eHZ6PrYdbaPfXg2aHw529zyoTtrDGvRGHBe+B1UNjOMm215LkXVZMkYVCYGYNk+lxcwaIH90WqRvRUMrlxzNgDtHOjqw6M1QDACsMIAAAAAICWmAAAAAAAoIYBAAAAAAD0YhNrAAAAACBkE2sAAAAA",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE consumed 434 of 171328 compute units",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE success",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE consumed 29129 of 200000 compute units",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE success"
+      ]
+    },
+    {
+      "signature": "4iSGaUd6SGWAwJm5AifXzepUryubF17BY6EArDgo4NPybwk35A9QTvnwwMZ7XLpYZfijLoZdmJrhnkgqUAS3GQc2",
+      "logs": [
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE invoke [1]",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 188436 compute units",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE invoke [2]",
+        "Program data: BJFsNNwXuZRSTwJh/unaWIWx0VNGwss5GD4pCatJe4uIPfXg2aHw529zyoTtrDGvRGHBe+B1UNjOMm215LkXVZOAlpgAAAAAAFCOvggAAAAAe2ITawAAAAAC",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE consumed 385 of 187092 compute units",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE success",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE consumed 13314 of 200000 compute units",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE success"
+      ]
+    },
+    {
+      "signature": "2imVP8fd3pnxpApcTZZLRj1tJcT7o8rU85BU4BtA9gZS6hFzBwnaydqs3jWCNdREUNw3PJ3km4Wj3R86BByRRyeB",
+      "logs": [
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE invoke [1]",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE invoke [2]",
+        "Program data: BU/KBSDnO5uAVJIAW1TIsToefryz8PJuc/eHZ6PrYdbaPfXg2aHw529zyoTtrDGvRGHBe+B1UNjOMm215LkXVZM=",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE consumed 361 of 188693 compute units",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE success",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE consumed 11691 of 200000 compute units",
+        "Program EdFTX3LfK9boJL96gw9XdLseDv212XCWCqFKj1X348cE success"
+      ]
+    }
+  ]
+}
