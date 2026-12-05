@@ -43,7 +43,10 @@ function tokens(account: RawAccount, owner: string) {
     throw Error("Invalid Vault token account.");
   return new DataView(data.buffer).getBigUint64(64, true);
 }
-export async function readVault(owner: string): Promise<Snapshot> {
+export async function readVault(
+  owner: string,
+  commitment: "confirmed" | "finalized" = "confirmed"
+): Promise<Snapshot> {
   const [[lp], [ata]] = await Promise.all([
     findLpPositionPda({ owner: address(owner), vault: address(mainVault.vault) }),
     findAssociatedTokenPda({
@@ -55,7 +58,7 @@ export async function readVault(owner: string): Promise<Snapshot> {
   const { value: accounts } = await rpc
     .getMultipleAccounts([address(mainVault.vault), address(mainVault.tokenAccount), lp, ata], {
       encoding: "base64",
-      commitment: "confirmed",
+      commitment,
     })
     .send({ abortSignal: AbortSignal.timeout(8000) });
   const vault = getVaultDecoder().decode(

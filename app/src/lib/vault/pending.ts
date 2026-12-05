@@ -5,6 +5,8 @@ export type Pending = {
   action: Action;
   amount: string;
   shares: string;
+  lastValidBlockHeight?: string;
+  beforeShares?: string;
 };
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
 const key = (owner: string) => `airbag:pending-vault:${owner}`;
@@ -19,7 +21,12 @@ export function readPending(storage: Storage, owner: string): Pending | null {
     !value.signature ||
     !["deposit", "withdraw"].includes(value.action) ||
     !/^\d{1,20}$/.test(value.amount) ||
-    !/^\d{1,39}$/.test(value.shares)
+    !/^\d{1,39}$/.test(value.shares) ||
+    (value.lastValidBlockHeight !== undefined &&
+      (typeof value.lastValidBlockHeight !== "string" ||
+        !/^\d{1,20}$/.test(value.lastValidBlockHeight))) ||
+    (value.beforeShares !== undefined &&
+      (typeof value.beforeShares !== "string" || !/^\d{1,39}$/.test(value.beforeShares)))
   ) {
     throw Error("Pending Vault transaction is invalid; sending is blocked.");
   }
@@ -34,15 +41,32 @@ export async function submitOnce(storage: Storage, pending: Pending, send: () =>
 export async function reconcile(
   storage: Storage,
   pending: Pending,
-  readStatus: () => Promise<{ err: unknown; confirmationStatus: string | null } | null>
+  readStatus: () => Promise<{ err: unknown; confirmationStatus: string | null } | null>,
+  expiry?: { getBlockHeight: () => Promise<bigint>; readShares: () => Promise<bigint> }
 ) {
   try {
-    const status = await readStatus();
-    if (!status || !["confirmed", "finalized"].includes(status.confirmationStatus ?? ""))
+    let status = await readStatus();
+    let expired = false;
+    if (
+      !status &&
+      expiry &&
+      pending.lastValidBlockHeight !== undefined &&
+      pending.beforeShares !== undefined &&
+      (await expiry.getBlockHeight()) > BigInt(pending.lastValidBlockHeight)
+    ) {
+      const shares = await expiry.readShares();
+      status = await readStatus();
+      expired = !status && shares === BigInt(pending.beforeShares);
+    }
+    // shortcut: legacy records have no expiry evidence; retain their lock until status is known.
+    if (
+      !expired &&
+      (!status || !["confirmed", "finalized"].includes(status.confirmationStatus ?? ""))
+    )
       return "pending";
     if (readPending(storage, pending.owner)?.signature !== pending.signature) return "pending";
     storage.removeItem(key(pending.owner));
-    return status.err ? "failed" : "confirmed";
+    return expired ? "expired" : status?.err ? "failed" : "confirmed";
   } catch {
     return "pending";
   }

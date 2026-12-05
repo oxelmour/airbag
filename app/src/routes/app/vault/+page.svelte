@@ -16,6 +16,7 @@
   import { formatBaseUnits } from "$lib/solana/balances";
   import { readVault, rpc, mainVault, type Snapshot } from "$lib/vault/chain";
   import { parseAmount, amountInput, vaultMath, previewAction, type Action } from "$lib/vault/vault";
+  import { mapVaultRejection } from "$lib/vault/rejection";
   import { readPending, submitOnce, reconcile, type Pending } from "$lib/vault/pending";
   import type { PageData } from "./$types";
 
@@ -55,11 +56,19 @@
     if (!saved || checking) return;
     checking = true;
     try {
-      const outcome = await reconcile(localStorage, saved, async () => (await rpc.getSignatureStatuses([signature(saved.signature)], { searchTransactionHistory: true }).send({ abortSignal: AbortSignal.timeout(8000) })).value[0] ?? null);
+      let rejection: string | undefined;
+      const outcome = await reconcile(localStorage, saved, async () => {
+        const status = (await rpc.getSignatureStatuses([signature(saved.signature)], { searchTransactionHistory: true }).send({ abortSignal: AbortSignal.timeout(8000) })).value[0] ?? null;
+        rejection = mapVaultRejection(status?.err, 1);
+        return status;
+      }, {
+        getBlockHeight: () => rpc.getBlockHeight({ commitment: "finalized" }).send({ abortSignal: AbortSignal.timeout(8000) }),
+        readShares: async () => (await readVault(saved.owner, "finalized")).owned,
+      });
       if (saved.owner !== wallet.state.address) return;
       if (outcome !== "pending") {
         pending = null;
-        message = outcome === "confirmed" ? `${saved.action === "deposit" ? "Deposit" : "Withdrawal"} confirmed · ${money(BigInt(saved.amount))} aUSDC · ${saved.signature}` : "Transaction failed on chain. Review balances before retrying.";
+        message = outcome === "confirmed" ? `${saved.action === "deposit" ? "Deposit" : "Withdrawal"} confirmed · ${money(BigInt(saved.amount))} aUSDC · ${saved.signature}` : outcome === "expired" ? "Transaction expired with no LP share change. Review the quote before retrying." : rejection ?? "Transaction failed on chain. Review balances before retrying.";
         await refresh();
       } else message = "Outcome unknown. Sending stays blocked; check this signature again.";
     } finally { checking = false; }
@@ -87,30 +96,37 @@
     if (unavailable || !signer || !current || !preview || parsed === null) return;
     const chosenAction = action;
     const chosenAmount = parsed;
+    const shownPreview = preview;
     busy = true;
     error = "";
     message = "";
+    let transactionForError: { instructions: Record<number, { programAddress: ReturnType<typeof address> }> } | undefined;
     try {
       if (readPending(localStorage, signer.address)) { pending = readPending(localStorage, signer.address); return; }
       const fresh = await readVault(signer.address);
       const quote = previewAction(chosenAction, chosenAmount, fresh.total, fresh.vault.locked, fresh.vault.totalShares, fresh.owned, fresh.balance);
       if (quote.error) throw Error(quote.error);
+      if (chosenAction === "withdraw" && (quote.transfer !== shownPreview.transfer || quote.shares !== shownPreview.shares)) {
+        snapshot = fresh;
+        throw Error("Vault value changed. Review the updated exact transfer before submitting again.");
+      }
       const common = { owner: signer, vault: address(mainVault.vault), lpPosition: address(fresh.lp), ownerTokenAccount: address(fresh.ata), vaultTokenAccount: address(mainVault.tokenAccount), tokenProgram: TOKEN_PROGRAM_ADDRESS, eventAuthority: address(localnetDeployment.eventAuthority), airbagProgram: AIRBAG_PROGRAM_ADDRESS };
       const instructions = [getCreateAssociatedTokenIdempotentInstruction({ payer: signer, ata: address(fresh.ata), owner: signer.address, mint: address(localnetDeployment.mint) }), chosenAction === "deposit" ? getDepositInstruction({ ...common, systemProgram: address("11111111111111111111111111111111"), amount: chosenAmount }) : getWithdrawInstruction({ ...common, shares: quote.shares })];
       const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
       const transaction = pipe(createTransactionMessage({ version: 0 }), tx => setTransactionMessageFeePayerSigner(signer, tx), tx => setTransactionMessageLifetimeUsingBlockhash(lifetime, tx), tx => appendTransactionMessageInstructions(instructions, tx));
+      transactionForError = transaction;
       const simulation = await rpc.simulateTransaction(getBase64EncodedWireTransaction(compileTransaction(transaction)), { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" }).send();
-      if (simulation.value.err) throw Error("Program rejected the transaction. InsufficientUnlocked may mean another cover locked funds; refresh and review your amount.");
+      if (simulation.value.err) throw Error(mapVaultRejection(simulation.value.err, 1) ?? "The program rejected the transaction. Refresh balances and review your amount.");
       const signed = await signTransactionMessageWithSigners(transaction);
       if (wallet.state.address !== signer.address) throw Error("Wallet changed. Review the transaction again.");
-      const saved: Pending = { owner: signer.address, signature: getSignatureFromTransaction(signed), action: chosenAction, amount: chosenAmount.toString(), shares: quote.shares.toString() };
+      const saved: Pending = { owner: signer.address, signature: getSignatureFromTransaction(signed), action: chosenAction, amount: quote.transfer.toString(), shares: quote.shares.toString(), lastValidBlockHeight: lifetime.lastValidBlockHeight.toString(), beforeShares: fresh.owned.toString() };
       await submitOnce(localStorage, saved, async () => {
         pending = saved;
         await rpc.sendTransaction(getBase64EncodedWireTransaction(signed), { encoding: "base64", preflightCommitment: "confirmed" }).send({ abortSignal: AbortSignal.timeout(15000) });
       });
       await checkPending();
     } catch (e) {
-      error = e instanceof Error ? e.message : "Transaction unavailable.";
+      error = mapVaultRejection(e, 1, transactionForError) ?? (e instanceof Error ? e.message : "Transaction unavailable.");
       try { pending = readPending(localStorage, signer.address); } catch { storageError = "Pending transaction storage unavailable. Sending is blocked."; }
     } finally { busy = false; }
   }
@@ -163,6 +179,7 @@
           <p class="text-xs text-muted">Balance: {current ? money(current.balance) : "—"} aUSDC</p>
           <p id="vault-validation" class="text-xs text-danger">{amount && parsed === null ? "Use up to six decimal places." : amount ? preview?.error ?? "" : ""}</p>
         </Field.Field></Field.FieldGroup>
+        <KeyValue label={action === "withdraw" ? "Exact withdrawal · aUSDC" : "Deposit · aUSDC"}>{preview && !preview.error ? money(preview.transfer) : "—"}</KeyValue>
         <KeyValue label="Shares after">{preview && !preview.error ? money(preview.afterShares) : "—"}</KeyValue>
         <KeyValue label="Shares to mint / burn">{preview && !preview.error ? money(preview.shares) : "—"}</KeyValue>
         <Button type="submit" variant="gold" class="mt-4 w-full md:w-full" disabled={unavailable}>{pending ? "Transaction pending" : busy ? "Checking transaction…" : action === "deposit" ? "Deposit aUSDC" : "Withdraw aUSDC"}</Button>

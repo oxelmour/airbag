@@ -34,16 +34,22 @@ export function previewAction(
   const math = vaultMath(total, locked, supply, owned);
   let shares = 0n;
   let error = "";
+  let transfer = amount;
   if (amount <= 0n) error = "Enter an amount greater than zero.";
   else if (action === "deposit") {
     shares = supply && total ? (amount * supply) / total : supply ? 0n : amount;
     if (amount > balance) error = "Insufficient aUSDC balance.";
     else if (!shares) error = "Deposit is too small to mint a share, or the vault is insolvent.";
   } else {
-    shares = total ? (amount * supply + total - 1n) / total : 0n;
-    if (amount === math.maxWithdraw) shares = math.maxShares;
-    if (amount > math.maxWithdraw || !shares || shares > owned)
+    shares = total ? (amount * supply) / total : 0n;
+    transfer = supply ? (shares * total) / supply : 0n;
+    if (amount > math.maxWithdraw || !shares || !transfer || shares > owned)
       error = "InsufficientUnlocked: only your unlocked vault value can be withdrawn.";
   }
-  return { shares, error, afterShares: action === "deposit" ? owned + shares : owned - shares };
+  return {
+    shares,
+    transfer,
+    error,
+    afterShares: action === "deposit" ? owned + shares : owned - shares,
+  };
 }
