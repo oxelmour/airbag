@@ -1,5 +1,5 @@
 import type { OracleAsset } from "./accounts.js";
-import { realizedVol, nextVolatility } from "./volatility.js";
+import { MIN_VOLATILITY_SAMPLES, nextVolatility, realizedVolFromSamples } from "./volatility.js";
 
 export class VolatilityStore {
   constructor(
@@ -37,11 +37,8 @@ export class VolatilityStore {
         asset.assetId
       )
       .toArray();
-    // Missing minutes are not one-minute returns: use only the contiguous tail.
-    let start = rows.length - 1;
-    while (start > 0 && rows[start]!.minute - rows[start - 1]!.minute === 1) start--;
-    if (rows.length - start < 2) return null;
-    const realized = realizedVol(rows.slice(start).map((row) => row.price));
+    const realized = realizedVolFromSamples(rows);
+    if (realized === null) return null;
     this.sql.exec(
       "UPDATE volatility SET realizedBps = ? WHERE assetId = ?",
       realized,
@@ -58,9 +55,13 @@ export class VolatilityStore {
 
   health() {
     return this.sql
-      .exec(
+      .exec<{ sampleCount: number }>(
         "SELECT v.*, COUNT(s.minute) AS sampleCount, MAX(s.minute) * 60 AS lastSampleTime FROM volatility v LEFT JOIN samples s ON s.assetId = v.assetId GROUP BY v.assetId ORDER BY v.assetId"
       )
-      .toArray();
+      .toArray()
+      .map((row) => ({
+        ...row,
+        waitingForHistory: row.sampleCount < MIN_VOLATILITY_SAMPLES,
+      }));
   }
 }
