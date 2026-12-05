@@ -12,7 +12,6 @@ import {
   describeProgramError,
   parseClockTimestamp,
   prepareTransaction,
-  readUsdc,
   demoAccounts,
 } from "./chain";
 import { buildTriggerInstruction } from "../components/airbags/claim";
@@ -103,54 +102,6 @@ describe("parseClockTimestamp", () => {
   });
 });
 
-describe("readUsdc", () => {
-  const mint = localnetDeployment.mint;
-  const owner = localnetDeployment.faucet;
-  const account = (amount: string) => ({
-    account: {
-      data: {
-        program: "spl-token",
-        parsed: { info: { mint, tokenAmount: { amount, decimals: 6 } } },
-      },
-    },
-  });
-  const fakeRpc = (send: () => Promise<unknown>) =>
-    ({ getTokenAccountsByOwner: () => ({ send }) }) as never;
-
-  it("reads the owner's aUSDC balance", async () => {
-    expect(
-      await readUsdc(
-        fakeRpc(async () => ({ value: [account("1059900000")] })),
-        owner
-      )
-    ).toBe(1_059_900_000n);
-  });
-
-  it("returns zero only when the owner really has no token account", async () => {
-    expect(
-      await readUsdc(
-        fakeRpc(async () => ({ value: [] })),
-        owner
-      )
-    ).toBe(0n);
-  });
-
-  it("throws on an RPC failure instead of reporting a zero balance (review reproduction)", async () => {
-    const failing = fakeRpc(async () => {
-      throw new Error("RPC unavailable");
-    });
-    await expect(readUsdc(failing, owner)).rejects.toThrow("RPC unavailable");
-  });
-
-  it("throws on a malformed response instead of reporting a zero balance", async () => {
-    await expect(
-      readUsdc(
-        fakeRpc(async () => ({ nope: true })),
-        owner
-      )
-    ).rejects.toThrow();
-  });
-});
 describe("prepareTransaction and broadcast", () => {
   const fakeRpc = (overrides: Record<string, () => Promise<unknown>>) =>
     new Proxy(

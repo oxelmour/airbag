@@ -23,6 +23,7 @@
     type PendingCoverPurchase,
   } from "$lib/protect/pending-purchase";
   import { DEFAULT_PARAMETERS, money, previewProtection, priceUnits, usd } from "$lib/protect/quote";
+  import { readUsdcBalance } from "$lib/solana/balances";
   import { getWalletContext } from "$lib/solana/wallet-context";
   import DemoChart from "$lib/simulate/DemoChart.svelte";
   import StepsStrip from "$lib/simulate/StepsStrip.svelte";
@@ -35,7 +36,6 @@
     readChainTime,
     readCoverSnapshot,
     readDemoHistory,
-    readUsdc,
     type PreparedTransaction,
   } from "$lib/simulate/chain";
   import {
@@ -252,7 +252,7 @@
       }
       // The balance is for display only; a failed read keeps the last value.
       try {
-        usdc = await readUsdc(rpc, address);
+        usdc = await readUsdcBalance(rpc, address);
       } catch {
         // Retried on the next poll.
       }
@@ -272,7 +272,7 @@
     const result = await settleClosedCover({
       payout: BigInt(tracked.payout),
       baseline: tracked.baseline === undefined ? undefined : BigInt(tracked.baseline),
-      readBalance: () => readUsdc(rpc, tracked.owner),
+      readBalance: () => readUsdcBalance(rpc, tracked.owner),
       readKeeper: async () =>
         keeperEvidence(await fetchKeeperData(tracked.owner, keeperUrl), tracked.cover),
     });
@@ -346,7 +346,7 @@
       if (result.kind === "confirmed") {
         // The balance right after buying is only one piece of payout evidence. If it cannot be
         // read, the record is saved without it and the balance is never used as evidence.
-        const baseline = await readUsdc(rpc, purchase.owner).catch(() => undefined);
+        const baseline = await readUsdcBalance(rpc, purchase.owner).catch(() => undefined);
         const saved = demoRecordFromPurchase(purchase, baseline);
         writeDemoRecord(localStorage, saved);
         record = saved;

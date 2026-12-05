@@ -34,6 +34,23 @@ describe("RPC proxy request validation", () => {
     ).not.toThrow();
   });
 
+  it("rejects getTokenAccountsByOwner, which the app no longer uses and the production RPC refuses", () => {
+    expect(() =>
+      validateRpcRequest({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getTokenAccountsByOwner",
+        params: ["11111111111111111111111111111111", { mint: "11111111111111111111111111111111" }],
+      })
+    ).toThrow("JSON-RPC method is not allowed");
+  });
+
+  it("allows the balance reads the app uses", () => {
+    for (const method of ["getBalance", "getTokenAccountBalance", "getAccountInfo"]) {
+      expect(() => validateRpcRequest({ jsonrpc: "2.0", id: 1, method, params: [] })).not.toThrow();
+    }
+  });
+
   it("allows getBlockHeight", () => {
     expect(() =>
       validateRpcRequest({ jsonrpc: "2.0", id: 1, method: "getBlockHeight", params: [] })
