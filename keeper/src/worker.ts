@@ -9,6 +9,7 @@ export interface Env {
   KEEPER: DurableObjectNamespace<KeeperLoop>;
   SOLANA_RPC_URL: string;
   KEEPER_SECRET_KEY: string;
+  DEMO_AUTHORITY_SECRET_KEY?: string;
   START_SECRET: string;
   CLUSTER?: string;
   LOCAL_VOLATILITY_INTERVAL_SECONDS?: string;
@@ -47,6 +48,10 @@ export class KeeperLoop extends DurableObject<Env> {
   async start() {
     if ((await this.ctx.storage.getAlarm()) === null)
       await this.ctx.storage.setAlarm(Date.now() + 3000);
+    if (!this.env.DEMO_AUTHORITY_SECRET_KEY)
+      console.warn(
+        JSON.stringify({ event: "demo_disabled", reason: "missing_demo_authority_secret" })
+      );
     return { started: true };
   }
 
@@ -74,6 +79,7 @@ export class KeeperLoop extends DurableObject<Env> {
       : 0;
     return {
       lastTickTime: (await this.ctx.storage.get<number>("lastTickTime")) ?? null,
+      demo: this.env.DEMO_AUTHORITY_SECRET_KEY ? "enabled" : "disabled",
       volatility: this.volatility.health(),
       feeds: (snapshot?.feeds ?? []).map((feed) => ({
         ...feed,
@@ -106,10 +112,16 @@ export class KeeperLoop extends DurableObject<Env> {
       )
         throw new Error("Invalid keeper key");
       const signer = await createKeyPairSignerFromBytes(new Uint8Array(bytes));
+      const demoAuthority = this.env.DEMO_AUTHORITY_SECRET_KEY
+        ? await createKeyPairSignerFromBytes(
+            parseSecretKey(this.env.DEMO_AUTHORITY_SECRET_KEY, "Invalid demo authority key")
+          )
+        : undefined;
       let snapshot: { feeds: FeedHealth[]; chainTime: number; readTime: number } | undefined;
       await runTick(
         this.env.SOLANA_RPC_URL,
         signer,
+        demoAuthority,
         deploymentFor(this.env.CLUSTER),
         {
           get: (key) =>
@@ -130,6 +142,17 @@ export class KeeperLoop extends DurableObject<Env> {
       console.warn(JSON.stringify({ event: "tick_failed" }));
     }
   }
+}
+
+function parseSecretKey(secret: string, errorMessage: string): Uint8Array {
+  const bytes: unknown = JSON.parse(secret);
+  if (
+    !Array.isArray(bytes) ||
+    bytes.length !== 64 ||
+    !bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)
+  )
+    throw new Error(errorMessage);
+  return new Uint8Array(bytes);
 }
 
 export default {

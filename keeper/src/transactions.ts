@@ -11,6 +11,7 @@ import {
   getTriggerInstruction,
   getExpireInstruction,
   getBuyCoverInstructionDataDecoder,
+  getSetDemoPriceInstruction,
   localnetDeployment,
   type Cover,
 } from "@airbag/sdk";
@@ -31,9 +32,22 @@ export async function buildAction(
   keeper: TransactionSigner,
   deployment: Deployment,
   assets: readonly OracleAsset[],
-  settlement?: { address: Address; nonce: bigint }
+  settlement?: { address: Address; nonce: bigint },
+  demoAuthority?: TransactionSigner
 ): Promise<Instruction> {
-  if (action.type === "setDemoPrice") throw new Error("Keeper has no demo authority");
+  if (action.type === "setDemoPrice") {
+    if (!demoAuthority) throw new Error("Missing demo authority");
+    const demoAsset = assets.find((asset) => asset.assetId === 3)!;
+    return getSetDemoPriceInstruction({
+      demoAuthority,
+      config: address(deployment.config),
+      asset: address(deployment.assets.find((asset) => asset.assetId === 3)!.asset),
+      priceTape: demoAsset.tape,
+      eventAuthority: address(deployment.eventAuthority),
+      airbagProgram: address(deployment.program),
+      price: action.price,
+    });
+  }
   if (action.type === "observe")
     return buildObserveInstruction({
       keeper,
