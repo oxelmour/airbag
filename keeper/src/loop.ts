@@ -48,9 +48,12 @@ export async function runTick(
   volatility?: {
     record(asset: ReturnType<typeof decodeAsset>, price: number | null, now: number): number | null;
     submitted(assetId: number, now: number): void;
-  }
+  },
+  // Some RPCs (OrbitFlare devnet) serve no transaction history; nonce recovery can read elsewhere.
+  historyRpcUrl = rpcUrl
 ) {
   const rpc = createSolanaRpc(rpcUrl);
+  const historyRpc = createSolanaRpc(historyRpcUrl);
   const program = address(deployment.program);
   if (keeper.address !== deployment.keeper) throw new Error("Keeper does not match deployment");
   const read = async (keys: Address[]) =>
@@ -160,13 +163,13 @@ export async function runTick(
           // Cover omits its nonce; recover it from the successful purchase, including CPI buys.
           let before: Signature | undefined;
           search: for (;;) {
-            const history = await rpc
+            const history = await historyRpc
               .getSignaturesForAddress(key, { before, limit: 100, commitment: "confirmed" })
               .send();
             if (!history.length) break;
             for (const item of history) {
               if (item.err) continue;
-              const tx = await rpc
+              const tx = await historyRpc
                 .getTransaction(item.signature, {
                   encoding: "json",
                   maxSupportedTransactionVersion: 0,

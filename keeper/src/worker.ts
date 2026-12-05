@@ -8,6 +8,8 @@ import { pollEvents } from "./poll-events.js";
 export interface Env {
   KEEPER: DurableObjectNamespace<KeeperLoop>;
   SOLANA_RPC_URL: string;
+  /** Optional RPC for getSignaturesForAddress/getTransaction when SOLANA_RPC_URL serves no history. */
+  HISTORY_RPC_URL?: string;
   KEEPER_SECRET_KEY: string;
   DEMO_AUTHORITY_SECRET_KEY?: string;
   START_SECRET: string;
@@ -96,7 +98,7 @@ export class KeeperLoop extends DurableObject<Env> {
     await this.ctx.storage.put("lastTickTime", Date.now());
     try {
       await pollEvents(
-        this.env.SOLANA_RPC_URL,
+        this.env.HISTORY_RPC_URL || this.env.SOLANA_RPC_URL,
         deploymentFor(this.env.CLUSTER).program,
         this.index
       );
@@ -135,7 +137,8 @@ export class KeeperLoop extends DurableObject<Env> {
         (feeds, chainTime) => {
           snapshot = { feeds, chainTime, readTime: Date.now() };
         },
-        this.volatility
+        this.volatility,
+        this.env.HISTORY_RPC_URL || this.env.SOLANA_RPC_URL
       );
       if (snapshot) await this.ctx.storage.put("health", snapshot);
     } catch {

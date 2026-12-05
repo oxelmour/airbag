@@ -5,6 +5,7 @@ import {
   getTransactionDecoder,
   getCompiledTransactionMessageDecoder,
   address,
+  getBase58Decoder,
 } from "@solana/kit";
 import {
   getAssetEncoder,
@@ -12,6 +13,8 @@ import {
   getPriceTapeEncoder,
   getSetDemoPriceInstructionDataDecoder,
   localnetDeployment,
+  findCoverPda,
+  getBuyCoverInstructionDataEncoder,
 } from "@airbag/sdk";
 import { runTick } from "./loop.js";
 
@@ -20,7 +23,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function demoSnapshot(keeperAddress: string) {
+function demoSnapshot(
+  keeperAddress: string,
+  extra: {
+    covers?: { pubkey: string; data: ArrayLike<number> }[];
+    rpc?: Record<string, (params: unknown[]) => unknown>;
+  } = {}
+) {
   const deployment = {
     ...localnetDeployment,
     keeper: keeperAddress,
@@ -64,12 +73,17 @@ function demoSnapshot(keeperAddress: string) {
     space: bytes.length,
   });
   const wires: string[] = [];
+  const calls: { url: string; method: string }[] = [];
   vi.spyOn(Math, "random").mockReturnValue(1);
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_url, init) => {
+    vi.fn(async (url, init) => {
       const request = JSON.parse(init.body);
+      calls.push({ url: String(url), method: request.method });
       let result: unknown;
+      const handler = extra.rpc?.[request.method];
+      if (handler)
+        return Response.json({ jsonrpc: "2.0", id: request.id, result: handler(request.params) });
       switch (request.method) {
         case "getMultipleAccounts":
           result = {
@@ -81,7 +95,7 @@ function demoSnapshot(keeperAddress: string) {
           };
           break;
         case "getProgramAccounts":
-          result = [];
+          result = (extra.covers ?? []).map(({ pubkey, data }) => ({ pubkey, account: raw(data) }));
           break;
         case "getLatestBlockhash":
           result = {
@@ -99,7 +113,7 @@ function demoSnapshot(keeperAddress: string) {
       return Response.json({ jsonrpc: "2.0", id: request.id, result });
     })
   );
-  return { deployment, wires };
+  return { deployment, wires, calls };
 }
 
 it("observes a covered asset from an RPC snapshot and retries on a later tick after NothingNew", async () => {
@@ -298,4 +312,92 @@ it("skips DEMO price steps without an authority signer", async () => {
     )
   ).resolves.toBeUndefined();
   expect(wires).toHaveLength(0);
+});
+
+it("recovers the purchase nonce from the history RPC and triggers on the main RPC", async () => {
+  const keeper = await generateKeyPairSigner();
+  const owner = (await generateKeyPairSigner()).address;
+  const [cover] = await findCoverPda({ owner, nonce: 7n });
+  const purchase = "5".repeat(88);
+  const { deployment, wires, calls } = demoSnapshot(keeper.address, {
+    covers: [
+      {
+        pubkey: cover,
+        data: getCoverEncoder().encode({
+          owner,
+          assetId: 3,
+          vault: address(localnetDeployment.vaults[1].vault),
+          side: 0,
+          limit: 15_100_000_000n,
+          payout: 60_000_000n,
+          premium: 100_000n,
+          startTs: 1796259300n,
+          expiryTs: 1796259500n,
+          state: 0,
+          demoWickSimulated: true,
+          bump: 255,
+        }),
+      },
+    ],
+    rpc: {
+      getSignaturesForAddress: ([key, { before }]: any) =>
+        key === cover && !before
+          ? [{ signature: purchase, slot: 1, err: null, memo: null, blockTime: 1 }]
+          : [],
+      getTransaction: () => ({
+        slot: 1,
+        blockTime: 1,
+        transaction: {
+          signatures: [purchase],
+          message: {
+            accountKeys: [deployment.program, owner, owner, owner, cover],
+            header: {
+              numRequiredSignatures: 1,
+              numReadonlySignedAccounts: 0,
+              numReadonlyUnsignedAccounts: 1,
+            },
+            instructions: [
+              {
+                programIdIndex: 0,
+                accounts: [1, 2, 3, 3, 4],
+                data: getBase58Decoder().decode(
+                  getBuyCoverInstructionDataEncoder().encode({
+                    nonce: 7n,
+                    side: 0,
+                    limit: 15_100_000_000n,
+                    windowSecs: 200n,
+                    payout: 60_000_000n,
+                    maxPremium: 1_000_000n,
+                  })
+                ),
+              },
+            ],
+            recentBlockhash: "1".repeat(32),
+          },
+        },
+        meta: { err: null, fee: 0, preBalances: [], postBalances: [], innerInstructions: [] },
+      }),
+    },
+  });
+  const put = vi.fn();
+  await runTick(
+    "http://main.test",
+    keeper,
+    undefined,
+    deployment,
+    { get: () => undefined, put },
+    () => {},
+    undefined,
+    "http://history.test"
+  );
+  const history = ["getSignaturesForAddress", "getTransaction"];
+  expect(calls.filter((c) => history.includes(c.method)).map((c) => c.url)).toEqual([
+    "http://history.test",
+    "http://history.test",
+  ]);
+  expect(
+    calls.filter((c) => !history.includes(c.method)).every((c) => c.url === "http://main.test")
+  ).toBe(true);
+  expect(put).toHaveBeenCalledWith(cover, "7");
+  expect(wires).toHaveLength(1);
 });
