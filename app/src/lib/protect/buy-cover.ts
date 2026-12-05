@@ -73,7 +73,8 @@ const REJECTIONS = [
   },
   {
     code: AIRBAG_ERROR__LIMIT_WRONG_SIDE,
-    message: "The limit is on the wrong side of the current price.",
+    message:
+      "The limit is on the wrong side of the current price: a long cover's limit must be below the current price, a short cover's limit above it.",
   },
   {
     code: AIRBAG_ERROR__PAYOUT_TOO_LARGE,

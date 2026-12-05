@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AIRBAG_ERROR__EXPOSURE_CAP_EXCEEDED,
   AIRBAG_ERROR__LIMIT_TOO_CLOSE,
+  AIRBAG_ERROR__LIMIT_WRONG_SIDE,
   AIRBAG_ERROR__PAUSED,
   AIRBAG_ERROR__PURCHASES_PAUSED,
   AIRBAG_ERROR__SLIPPAGE_EXCEEDED,
@@ -41,6 +42,17 @@ describe("mapBuyCoverRejection", () => {
     [AIRBAG_ERROR__LIMIT_TOO_CLOSE, "The limit must be at least 1% from the current price."],
   ])("maps program error %i", (code, message) => {
     expect(mapBuyCoverRejection({ InstructionError: [1, { Custom: code }] }, 1)).toBe(message);
+  });
+
+  it("explains which side of the price each cover's limit belongs on", () => {
+    for (const error of [
+      { InstructionError: [1, { Custom: AIRBAG_ERROR__LIMIT_WRONG_SIDE }] },
+      { InstructionError: [1n, { Custom: BigInt(AIRBAG_ERROR__LIMIT_WRONG_SIDE) }] },
+    ]) {
+      const message = mapBuyCoverRejection(error, 1);
+      expect(message).toMatch(/long cover's limit must be below the current price/);
+      expect(message).toMatch(/short cover's limit above it/);
+    }
   });
 
   it("does not interpret errors from another instruction as Airbag rejections", () => {
