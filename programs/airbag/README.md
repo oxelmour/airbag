@@ -198,6 +198,8 @@ tests all consume `airbag::ID`. Do not hand-edit several copies of the ID.
 
 ## Local Surfpool fork
 
+Smoke time-travels the shared clock forward: run live oracle checks before smoke; if the clock gets ahead, reset with `surfnet_resetNetwork`, redeploy, and run `pnpm bootstrap`.
+
 From the repository root, run `./scripts/surfpool-up.sh`. It builds the `--arch
 v3` program, starts Surfpool in the background on `http://127.0.0.1:8899`, funds
 the local authority, keeper and demo keypairs, and deploys the program with the
