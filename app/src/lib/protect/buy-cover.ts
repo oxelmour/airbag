@@ -1,3 +1,4 @@
+import { readInstructionCustomCode } from "../solana/instruction-error";
 import {
   AIRBAG_ERROR__EXPOSURE_CAP_EXCEEDED,
   AIRBAG_ERROR__LIMIT_TOO_CLOSE,
@@ -159,10 +160,6 @@ const REJECTIONS = [
   },
 ] as const;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function mapBuyCoverRejection(
   error: unknown,
   buyInstructionIndex: number,
@@ -173,17 +170,7 @@ export function mapBuyCoverRejection(
       if (isAirbagError(error, transactionMessage, rejection.code)) return rejection.message;
     }
   }
-  if (!isRecord(error) || !Array.isArray(error.InstructionError)) return undefined;
-  const [instructionIndex, instructionError] = error.InstructionError;
-  if (
-    (instructionIndex !== buyInstructionIndex &&
-      instructionIndex !== BigInt(buyInstructionIndex)) ||
-    !isRecord(instructionError) ||
-    (typeof instructionError.Custom !== "number" && typeof instructionError.Custom !== "bigint")
-  ) {
-    return undefined;
-  }
-  return REJECTIONS.find(
-    ({ code }) => code === instructionError.Custom || BigInt(code) === instructionError.Custom
-  )?.message;
+  const code = readInstructionCustomCode(error, buyInstructionIndex);
+  return REJECTIONS.find((rejection) => rejection.code === code || BigInt(rejection.code) === code)
+    ?.message;
 }
