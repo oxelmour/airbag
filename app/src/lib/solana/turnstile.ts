@@ -23,6 +23,8 @@ declare global {
 }
 
 const DEV_SITE_KEY = "1x00000000000000000000BB";
+const SCRIPT_LOAD_TIMEOUT_MS = 15_000;
+const TOKEN_TIMEOUT_MS = 30_000;
 let scriptPromise: Promise<TurnstileApi> | undefined;
 
 export function resolveTurnstileSiteKey(isDevelopment: boolean, publicSiteKey?: string) {
@@ -34,31 +36,34 @@ export function resolveTurnstileSiteKey(isDevelopment: boolean, publicSiteKey?: 
 
 export async function loadTurnstile(): Promise<TurnstileApi> {
   const existing = window.turnstile;
-  if (existing) {
-    await new Promise<void>((resolve) => existing.ready(resolve));
-    return existing;
-  }
+  if (existing) return existing;
   if (!scriptPromise) {
     scriptPromise = new Promise<TurnstileApi>((resolve, reject) => {
       const script = document.createElement("script");
       script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-      script.async = true;
-      script.defer = true;
+      const timeout = setTimeout(
+        () => reject(new Error("Faucet unavailable: Cloudflare Turnstile did not load in time.")),
+        SCRIPT_LOAD_TIMEOUT_MS
+      );
       script.addEventListener(
         "load",
         () => {
+          clearTimeout(timeout);
           const api = window.turnstile;
           if (!api) {
             reject(new Error("Faucet unavailable: Cloudflare Turnstile could not load."));
             return;
           }
-          api.ready(() => resolve(api));
+          resolve(api);
         },
         { once: true }
       );
       script.addEventListener(
         "error",
-        () => reject(new Error("Faucet unavailable: Cloudflare Turnstile could not load.")),
+        () => {
+          clearTimeout(timeout);
+          reject(new Error("Faucet unavailable: Cloudflare Turnstile could not load."));
+        },
         { once: true }
       );
       document.head.append(script);
@@ -78,12 +83,14 @@ export function createTurnstileWidget(api: TurnstileApi, container: string, site
     | {
         resolve: (token: string) => void;
         reject: (error: Error) => void;
+        timeout: ReturnType<typeof setTimeout>;
       }
     | undefined;
 
   function rejectPending(error: Error) {
     const request = pending;
     pending = undefined;
+    if (request) clearTimeout(request.timeout);
     request?.reject(error);
   }
 
@@ -98,6 +105,7 @@ export function createTurnstileWidget(api: TurnstileApi, container: string, site
       }
       const request = pending;
       pending = undefined;
+      if (request) clearTimeout(request.timeout);
       request?.resolve(token);
       if (widgetId) api.reset(widgetId);
     },
@@ -120,7 +128,14 @@ export function createTurnstileWidget(api: TurnstileApi, container: string, site
         return Promise.reject(new Error("Turnstile verification is already in progress."));
       }
       return new Promise<string>((resolve, reject) => {
-        pending = { resolve, reject };
+        pending = {
+          resolve,
+          reject,
+          timeout: setTimeout(
+            () => rejectPending(new Error("Turnstile verification did not respond in time.")),
+            TOKEN_TIMEOUT_MS
+          ),
+        };
         try {
           if (widgetId) api.reset(widgetId);
           else widgetId = api.render(container, options);
