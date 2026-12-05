@@ -140,6 +140,15 @@ export async function reconcilePendingPurchase<TCover>(
     return { kind: "pending" };
   }
   if (blockHeight > BigInt(purchase.lastValidBlockHeight)) {
+    try {
+      cover = await readers.readCover(purchase);
+    } catch {
+      return { kind: "pending" };
+    }
+    if (cover !== undefined) {
+      if (!clearPendingPurchase(storage, purchase)) return { kind: "pending" };
+      return { kind: "confirmed", cover };
+    }
     if (!clearPendingPurchase(storage, purchase)) return { kind: "pending" };
     return { kind: "expired" };
   }

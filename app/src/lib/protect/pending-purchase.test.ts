@@ -123,6 +123,58 @@ describe("pending cover purchase", () => {
     expect(localStorage.getItem("airbag:pending-cover:wallet")).not.toBeNull();
   });
 
+  it("finds a cover that appears after the initial read and before expiry resolution", async () => {
+    const localStorage = storage();
+    const send = vi.fn(async () => {});
+    await submitPurchaseOnce(localStorage, "wallet", async () => pending, send);
+    const calls: string[] = [];
+    let coverReads = 0;
+    const readCover = vi.fn().mockImplementation(async () => {
+      calls.push("cover");
+      coverReads++;
+      return coverReads === 1 ? undefined : { premium: "1000000" };
+    });
+
+    const result = await reconcilePendingPurchase(localStorage, pending, {
+      readCover,
+      readStatus: async () => {
+        calls.push("status");
+        return null;
+      },
+      getBlockHeight: async () => {
+        calls.push("height");
+        return 501n;
+      },
+    });
+
+    expect(result).toEqual({ kind: "confirmed", cover: { premium: "1000000" } });
+    expect(readCover).toHaveBeenCalledTimes(2);
+    expect(calls).toEqual(["cover", "status", "height", "cover"]);
+    expect(send).toHaveBeenCalledOnce();
+    expect(localStorage.getItem("airbag:pending-cover:wallet")).toBeNull();
+  });
+
+  it("keeps an unexpired purchase pending without a second cover read", async () => {
+    const localStorage = storage();
+    await submitPurchaseOnce(
+      localStorage,
+      "wallet",
+      async () => pending,
+      async () => {}
+    );
+    const readCover = vi.fn(async () => undefined);
+
+    const result = await reconcilePendingPurchase(localStorage, pending, {
+      readCover,
+      readStatus: async () => null,
+      getBlockHeight: async () => 500n,
+    });
+
+    expect(result).toEqual({ kind: "pending" });
+    expect(readCover).toHaveBeenCalledOnce();
+    expect(localStorage.getItem("airbag:pending-cover:wallet")).not.toBeNull();
+  });
+
   it("resolves and clears a pending purchase when its cover account exists", async () => {
     const localStorage = storage();
     await submitPurchaseOnce(
@@ -152,9 +204,10 @@ describe("pending cover purchase", () => {
       async () => pending,
       async () => {}
     );
+    const readCover = vi.fn(async () => undefined);
 
     const result = await reconcilePendingPurchase(localStorage, pending, {
-      readCover: async () => undefined,
+      readCover,
       readStatus: async () => null,
       getBlockHeight: async () => 501n,
     });
@@ -162,6 +215,7 @@ describe("pending cover purchase", () => {
     const retry = await submitPurchaseOnce(localStorage, "wallet", async () => pending, send);
 
     expect(result).toEqual({ kind: "expired" });
+    expect(readCover).toHaveBeenCalledTimes(2);
     expect(retry).toBe(true);
     expect(send).toHaveBeenCalledOnce();
   });

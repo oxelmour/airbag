@@ -34,6 +34,33 @@ describe("RPC proxy request validation", () => {
     ).not.toThrow();
   });
 
+  it("allows getBlockHeight", () => {
+    expect(() =>
+      validateRpcRequest({ jsonrpc: "2.0", id: 1, method: "getBlockHeight", params: [] })
+    ).not.toThrow();
+  });
+
+  it("forwards getBlockHeight through the RPC proxy", async () => {
+    const fetcher = vi.fn<typeof fetch>(
+      async () => new Response('{"jsonrpc":"2.0","id":1,"result":501}')
+    );
+    const response = await handleRpcProxy({
+      request: new Request("http://localhost/api/rpc", {
+        method: "POST",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getBlockHeight", params: [] }),
+      }),
+      rpcUrl: "https://rpc.invalid",
+      clientIp: "192.0.2.1",
+      rateLimiter: null,
+      development: true,
+      fetcher,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ jsonrpc: "2.0", id: 1, result: 501 });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   it("rejects batches over ten calls", () => {
     const batch = Array.from({ length: 11 }, (_, id) => ({
       jsonrpc: "2.0",
