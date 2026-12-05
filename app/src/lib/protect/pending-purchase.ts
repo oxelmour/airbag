@@ -1,5 +1,8 @@
+import { isPositionLink, savePositionLink, type PositionLink } from "./position-link";
+
 export type PendingCoverPurchase = {
   version: 1;
+  positionLink?: PositionLink;
   owner: string;
   cover: string;
   vault: string;
@@ -98,6 +101,7 @@ function isPendingCoverPurchase(value: unknown): value is PendingCoverPurchase {
   const purchase = value as Record<string, unknown>;
   return (
     purchase.version === 1 &&
+    (purchase.positionLink === undefined || isPositionLink(purchase.positionLink)) &&
     typeof purchase.owner === "string" &&
     purchase.owner.length <= 44 &&
     typeof purchase.cover === "string" &&
@@ -143,6 +147,8 @@ export async function submitPurchaseOnce(
   const purchase = await prepare();
   if (purchase.owner !== owner) throw new Error("Pending purchase wallet does not match.");
   if (readPendingPurchase(storage, owner)) return false;
+  if (purchase.positionLink)
+    savePositionLink(storage, owner, purchase.cover, purchase.positionLink);
   storage.setItem(storageKey(owner), JSON.stringify(purchase));
   onPending?.(purchase);
   await submit(purchase);
