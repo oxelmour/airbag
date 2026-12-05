@@ -24,8 +24,73 @@ function storageKey(owner: string) {
   return `airbag:pending-cover:${owner}`;
 }
 
+function coverNoncesKey(owner: string) {
+  return `airbag:cover-nonces:${owner}`;
+}
+
 function isIntegerString(value: unknown): value is string {
   return typeof value === "string" && value.length <= 20 && /^\d+$/.test(value);
+}
+
+function readCoverNonces(storage: Storage, owner: string): Record<string, string> {
+  const serialized = storage.getItem(coverNoncesKey(owner));
+  if (serialized === null) return {};
+
+  let value: unknown;
+  try {
+    value = JSON.parse(serialized);
+  } catch {
+    throw new Error("Saved cover details are invalid; clear browser storage to continue.");
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Saved cover details are invalid; clear browser storage to continue.");
+  }
+  const record = value as Record<string, unknown>;
+  const covers = record.covers;
+  if (
+    record.version !== 1 ||
+    record.owner !== owner ||
+    typeof covers !== "object" ||
+    covers === null ||
+    Array.isArray(covers) ||
+    !Object.entries(covers).every(
+      ([cover, nonce]) =>
+        cover.length <= 44 &&
+        cover.length >= 32 &&
+        isIntegerString(nonce) &&
+        BigInt(nonce) <= (1n << 64n) - 1n
+    )
+  ) {
+    throw new Error("Saved cover details are invalid; clear browser storage to continue.");
+  }
+  return covers as Record<string, string>;
+}
+
+export function readCoverNonce(storage: Storage, owner: string, cover: string) {
+  return readCoverNonces(storage, owner)[cover];
+}
+
+/**
+ * Keeps the purchase nonce after the buy so My Airbags can claim later. This is best
+ * effort: a full or corrupt store must not stop the purchase from settling, and a cover
+ * without a saved nonce is simply settled by the keeper.
+ */
+function saveCoverNonce(storage: Storage, purchase: PendingCoverPurchase) {
+  try {
+    let covers: Record<string, string>;
+    try {
+      covers = readCoverNonces(storage, purchase.owner);
+    } catch {
+      covers = {};
+    }
+    covers[purchase.cover] = purchase.nonce;
+    storage.setItem(
+      coverNoncesKey(purchase.owner),
+      JSON.stringify({ version: 1, owner: purchase.owner, covers })
+    );
+  } catch {
+    // Ignore storage failures; see above.
+  }
 }
 
 function isPendingCoverPurchase(value: unknown): value is PendingCoverPurchase {
@@ -112,6 +177,7 @@ export async function reconcilePendingPurchase<TCover>(
     return { kind: "pending" };
   }
   if (cover !== undefined) {
+    saveCoverNonce(storage, purchase);
     if (!clearPendingPurchase(storage, purchase)) return { kind: "pending" };
     return { kind: "confirmed", cover };
   }
@@ -146,6 +212,7 @@ export async function reconcilePendingPurchase<TCover>(
       return { kind: "pending" };
     }
     if (cover !== undefined) {
+      saveCoverNonce(storage, purchase);
       if (!clearPendingPurchase(storage, purchase)) return { kind: "pending" };
       return { kind: "confirmed", cover };
     }
