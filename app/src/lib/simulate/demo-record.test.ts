@@ -52,6 +52,34 @@ describe("demo record", () => {
   });
 });
 
+describe("a record without a known baseline", () => {
+  it("round-trips, so a failed balance read after buying never invents a number", () => {
+    const storage = memory();
+    const { baseline: _unused, ...withoutBaseline } = record;
+    writeDemoRecord(storage, withoutBaseline);
+    expect(readDemoRecord(storage, record.owner)).toEqual(withoutBaseline);
+  });
+
+  it("demoRecordFromPurchase leaves the baseline out when it is unknown", () => {
+    const purchase = {
+      version: 1,
+      owner: record.owner,
+      cover: record.cover,
+      vault: record.vault,
+      nonce: record.nonce,
+      signature: "sig",
+      asset: "DEMO-SOL",
+      side: "long",
+      limit: record.limit,
+      windowSecs: "300",
+      payout: record.payout,
+      premium: record.premium,
+      lastValidBlockHeight: "99",
+    } as const;
+    expect(demoRecordFromPurchase(purchase, undefined)).not.toHaveProperty("baseline");
+  });
+});
+
 describe("demoRecordFromPurchase", () => {
   it("keeps the purchase nonce and the post-purchase balance", () => {
     const purchase: PendingCoverPurchase = {

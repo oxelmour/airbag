@@ -34,9 +34,14 @@ export type StepsInput = {
   cover: CoverSnapshot | "gone" | undefined;
   /** When the wick was sent or touched the tape; absent after a reload that lost it. */
   wickSentAt?: number;
-  payout: bigint;
-  /** aUSDC gained by the owner since the cover was bought; read once the account is gone. */
-  received?: bigint;
+  /**
+   * What happened to a cover whose account is gone, from positive evidence only (see
+   * settlement.ts). Absent means "not known yet": the screen keeps checking and never
+   * settles on Paid or Expired because a read failed.
+   */
+  outcome?: "paid" | "expired";
+  /** A simulate_wick or trigger was sent and its result is not known yet (fail closed). */
+  pendingAction?: "wick" | "claim";
 };
 
 export type StepsView = {
@@ -45,6 +50,7 @@ export type StepsView = {
   activationRemaining: number;
   windowRemaining: number;
   claimIn: number;
+  actionPending: "wick" | "claim" | null;
   canBuy: boolean;
   canSimulateWick: boolean;
   canClaim: boolean;
@@ -66,6 +72,7 @@ function view(
     activationRemaining: 0,
     windowRemaining: 0,
     claimIn: 0,
+    actionPending: null,
     canBuy: false,
     canSimulateWick: false,
     canClaim: false,
@@ -76,7 +83,21 @@ function view(
 
 /** Pure mapping from the saved cover, the cover account and the clock to the four steps. */
 export function deriveSteps(input: StepsInput): StepsView {
-  const { now, cover, payout } = input;
+  const result = derive(input);
+  if (!input.pendingAction) return result;
+  // The outcome of a sent transaction is unknown: nothing that could send or discard it is allowed.
+  return {
+    ...result,
+    actionPending: input.pendingAction,
+    canBuy: false,
+    canSimulateWick: false,
+    canClaim: false,
+    canReset: false,
+  };
+}
+
+function derive(input: StepsInput): StepsView {
+  const { now, cover } = input;
   if (input.purchasePending) return view("buying", steps("current", "todo", "todo", "todo"));
   if (!input.tracked) {
     return view("idle", steps("current", "todo", "todo", "todo"), { canBuy: true });
@@ -89,13 +110,12 @@ export function deriveSteps(input: StepsInput): StepsView {
     view("expired", steps("done", "done", "failed", "todo"), { canReset: true });
 
   if (cover === "gone") {
-    if (input.received === undefined) {
-      return view(
-        "settling",
-        steps("done", "done", input.wickSentAt === undefined ? "todo" : "done", "current")
-      );
-    }
-    return input.received >= payout ? paid() : expired();
+    if (input.outcome === "paid") return paid();
+    if (input.outcome === "expired") return expired();
+    return view(
+      "settling",
+      steps("done", "done", input.wickSentAt === undefined ? "todo" : "done", "current")
+    );
   }
   if (cover.state === 1) return paid();
   if (cover.state === 2) return expired();

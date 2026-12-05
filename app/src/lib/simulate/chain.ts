@@ -6,7 +6,6 @@ import {
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
   pipe,
-  signature as solanaSignature,
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
   signTransactionMessageWithSigners,
@@ -21,13 +20,13 @@ import {
   findCoverPda,
   getCoverDecoder,
   getSimulateWickInstruction,
-  getTriggerInstruction,
   localnetDeployment,
 } from "@airbag/sdk";
 import { mapBuyCoverRejection } from "../protect/buy-cover";
 import type { BrowserRpc } from "../protect/buy-transaction";
 import type { DemoRecord } from "./demo-record";
 import type { CoverSnapshot } from "./steps";
+import { parseUsdcBalance } from "../solana/balances";
 import { parseDemoTape, type TapePoint } from "./tape";
 
 const DEMO_ASSET_ID = 3;
@@ -67,24 +66,6 @@ export function buildWickInstruction(caller: TransactionSigner, record: DemoReco
     cover: address(record.cover),
     asset,
     priceTape: tape,
-    eventAuthority: address(localnetDeployment.eventAuthority),
-    airbagProgram: address(AIRBAG_PROGRAM_ADDRESS),
-    nonce: BigInt(record.nonce),
-  });
-}
-
-/** Permissionless trigger with the saved purchase nonce; pays the cover owner. */
-export async function buildClaimInstruction(caller: TransactionSigner, record: DemoRecord) {
-  const { tape, vault } = demoAccounts();
-  return getTriggerInstruction({
-    caller,
-    cover: address(record.cover),
-    vault: address(vault.vault),
-    owner: address(record.owner),
-    ownerTokenAccount: await ownerTokenAccount(record.owner),
-    vaultTokenAccount: address(vault.tokenAccount),
-    priceTape: tape,
-    tokenProgram: TOKEN_PROGRAM_ADDRESS,
     eventAuthority: address(localnetDeployment.eventAuthority),
     airbagProgram: address(AIRBAG_PROGRAM_ADDRESS),
     nonce: BigInt(record.nonce),
@@ -149,16 +130,20 @@ export async function readCoverSnapshot(
   };
 }
 
-/** aUSDC base units in the owner's associated token account; 0 when it does not exist yet. */
+/**
+ * aUSDC base units the owner holds. Zero means the owner has no token account for the mint;
+ * an RPC failure or an unexpected response throws, so a failed read can never look like an
+ * empty wallet (and so never turn a paid cover into an expired one).
+ */
 export async function readUsdc(rpc: BrowserRpc, owner: string): Promise<bigint> {
-  try {
-    const { value } = await rpc
-      .getTokenAccountBalance(await ownerTokenAccount(owner), { commitment: "confirmed" })
-      .send();
-    return BigInt(value.amount);
-  } catch {
-    return 0n;
-  }
+  const response = await rpc
+    .getTokenAccountsByOwner(
+      address(owner),
+      { mint: address(localnetDeployment.mint) },
+      { encoding: "jsonParsed", commitment: "confirmed" }
+    )
+    .send();
+  return parseUsdcBalance(response, localnetDeployment.mint);
 }
 
 export async function readDemoHistory(rpc: BrowserRpc): Promise<TapePoint[]> {
@@ -173,13 +158,25 @@ export async function readDemoHistory(rpc: BrowserRpc): Promise<TapePoint[]> {
   return parseDemoTape(decodeBase64(account.data[0]));
 }
 
-/** Simulate, sign, send and wait for one transaction. Throws a readable message on failure. */
-export async function sendInstructions(
+export type PreparedTransaction = {
+  signed: Awaited<ReturnType<typeof signTransactionMessageWithSigners>>;
+  signature: string;
+  /** Decimal string, as stored in pending records. */
+  lastValidBlockHeight: string;
+};
+
+/**
+ * Build, simulate and sign a transaction without sending it. The signature and blockhash
+ * lifetime exist before broadcast so the caller can save a pending record first. Throws a
+ * readable message, with nothing signed, when the program would reject the transaction.
+ */
+export async function prepareTransaction(
   rpc: BrowserRpc,
   signer: TransactionSigner,
   instructions: Instruction[],
+  describeError: (error: unknown) => string | undefined,
   fallbackMessage: string
-): Promise<string> {
+): Promise<PreparedTransaction> {
   const { value: lifetime } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
   const message = pipe(
     createTransactionMessage({ version: 0 }),
@@ -196,23 +193,22 @@ export async function sendInstructions(
     })
     .send();
   if (simulation.value.err) {
-    throw new Error(describeProgramError(simulation.value.err) ?? fallbackMessage);
+    throw new Error(describeError(simulation.value.err) ?? fallbackMessage);
   }
   const signed = await signTransactionMessageWithSigners(message);
-  const signature = getSignatureFromTransaction(signed);
+  return {
+    signed,
+    signature: getSignatureFromTransaction(signed),
+    lastValidBlockHeight: lifetime.lastValidBlockHeight.toString(),
+  };
+}
+
+/** Send a prepared transaction. Whether it landed is decided from its signature status. */
+export async function broadcast(rpc: BrowserRpc, prepared: PreparedTransaction) {
   await rpc
-    .sendTransaction(getBase64EncodedWireTransaction(signed), {
+    .sendTransaction(getBase64EncodedWireTransaction(prepared.signed), {
       encoding: "base64",
       preflightCommitment: "confirmed",
     })
     .send();
-  for (let attempt = 0; attempt < 60; attempt++) {
-    const status = (await rpc.getSignatureStatuses([solanaSignature(signature)]).send()).value[0];
-    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") {
-      if (status.err) throw new Error(describeProgramError(status.err) ?? fallbackMessage);
-      return signature;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error(`The transaction was not confirmed yet. Signature ${signature}`);
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLAIM_AFTER_SECS, deriveSteps, type StepsInput } from "./steps";
 
-const PAYOUT = 60_000_000n;
 const START = 1_000;
 const EXPIRY = START + 300;
 
@@ -11,7 +10,6 @@ function input(overrides: Partial<StepsInput> = {}): StepsInput {
     purchasePending: false,
     tracked: true,
     cover: { state: 0, startTs: START, expiryTs: EXPIRY, wickSimulated: false },
-    payout: PAYOUT,
     ...overrides,
   };
 }
@@ -97,31 +95,27 @@ describe("deriveSteps", () => {
     expect(view.canClaim).toBe(true);
   });
 
-  it("reports paid once the cover is closed and the payout arrived", () => {
-    const view = deriveSteps(input({ cover: "gone", wickSentAt: START + 100, received: PAYOUT }));
+  it("reports paid once the cover is closed and the payout is confirmed", () => {
+    const view = deriveSteps(input({ cover: "gone", wickSentAt: START + 100, outcome: "paid" }));
     expect(view.phase).toBe("paid");
     expect(view.steps).toEqual({ buy: "done", active: "done", wick: "done", paid: "done" });
     expect(view).toMatchObject({ canReset: true, canClaim: false, canSimulateWick: false });
   });
 
-  it("checks the balance before calling a closed cover paid or expired", () => {
+  it("keeps checking when a closed cover has no evidence yet (never a final state)", () => {
     const view = deriveSteps(input({ cover: "gone", wickSentAt: START + 100 }));
     expect(view.phase).toBe("settling");
     expect(view.steps.paid).toBe("current");
     expect(view.canReset).toBe(false);
+    expect(view.canBuy).toBe(false);
   });
 
-  it("reports an expired cover that closed without a payout", () => {
-    const view = deriveSteps(input({ cover: "gone", received: 0n }));
+  it("reports expired only when the outcome is confirmed expired", () => {
+    const view = deriveSteps(input({ cover: "gone", outcome: "expired" }));
     expect(view.phase).toBe("expired");
     expect(view.steps).toEqual({ buy: "done", active: "done", wick: "failed", paid: "todo" });
     expect(view.canReset).toBe(true);
   });
-
-  it("treats a partial payment as not paid", () => {
-    expect(deriveSteps(input({ cover: "gone", received: PAYOUT - 1n })).phase).toBe("expired");
-  });
-
   it("maps on-chain triggered and expired states without waiting for a balance", () => {
     expect(
       deriveSteps(
@@ -133,5 +127,41 @@ describe("deriveSteps", () => {
         input({ cover: { state: 2, startTs: START, expiryTs: EXPIRY, wickSimulated: false } })
       ).phase
     ).toBe("expired");
+  });
+
+  describe("a submitted wick or claim whose outcome is unknown", () => {
+    const wicked = { state: 0, startTs: START, expiryTs: EXPIRY, wickSimulated: true };
+
+    it("blocks a second Simulate wick, Reset and Buy until the wick resolves", () => {
+      const view = deriveSteps(input({ now: START + 50, pendingAction: "wick" }));
+      expect(view.phase).toBe("ready");
+      expect(view.actionPending).toBe("wick");
+      expect(view).toMatchObject({
+        canSimulateWick: false,
+        canClaim: false,
+        canReset: false,
+        canBuy: false,
+      });
+    });
+
+    it("blocks a second Claim and Reset while a trigger is unresolved", () => {
+      const view = deriveSteps(
+        input({ cover: wicked, now: START + 200, wickSentAt: START + 100, pendingAction: "claim" })
+      );
+      expect(view.phase).toBe("waiting-keeper");
+      expect(view.actionPending).toBe("claim");
+      expect(view).toMatchObject({ canClaim: false, canSimulateWick: false, canReset: false });
+    });
+
+    it("does not block anything when no action is pending", () => {
+      const view = deriveSteps(input({ now: START + 50 }));
+      expect(view.actionPending).toBeNull();
+      expect(view.canSimulateWick).toBe(true);
+    });
+
+    it("blocks Buy while an unresolved action exists even before a cover is read", () => {
+      const view = deriveSteps(input({ tracked: false, cover: undefined, pendingAction: "wick" }));
+      expect(view.canBuy).toBe(false);
+    });
   });
 });

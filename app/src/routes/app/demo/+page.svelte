@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { createSolanaRpc } from "@solana/kit";
+  import { createSolanaRpc, signature as solanaSignature } from "@solana/kit";
+  import { env } from "$env/dynamic/public";
   import { onMount } from "svelte";
   import { Button } from "$lib/components/ui/button";
   import { Card } from "$lib/components/ui/card";
@@ -13,6 +14,8 @@
   } from "$lib/protect/buy-transaction";
   import type { SignedPurchase } from "$lib/protect/buy-transaction";
   import { mapBuyCoverRejection } from "$lib/protect/buy-cover";
+  import { checkClaimNonce, buildTriggerInstruction, readPendingClaim } from "$lib/components/airbags/claim";
+  import { fetchKeeperData } from "$lib/components/airbags/data";
   import { freshPrice, pollMarket, type MarketSnapshot } from "$lib/protect/market";
   import {
     readPendingPurchase,
@@ -23,14 +26,17 @@
   import { getWalletContext } from "$lib/solana/wallet-context";
   import DemoChart from "$lib/simulate/DemoChart.svelte";
   import StepsStrip from "$lib/simulate/StepsStrip.svelte";
+  import { reconcileCoverAction, sendCoverAction } from "$lib/simulate/actions";
   import {
-    buildClaimInstruction,
+    broadcast,
     buildWickInstruction,
+    describeProgramError,
+    prepareTransaction,
     readChainTime,
     readCoverSnapshot,
     readDemoHistory,
     readUsdc,
-    sendInstructions,
+    type PreparedTransaction,
   } from "$lib/simulate/chain";
   import {
     clearDemoRecord,
@@ -39,6 +45,7 @@
     writeDemoRecord,
     type DemoRecord,
   } from "$lib/simulate/demo-record";
+  import { keeperEvidence, settleClosedCover } from "$lib/simulate/settlement";
   import { CLAIM_AFTER_SECS, deriveSteps, type CoverSnapshot } from "$lib/simulate/steps";
   import { findTouch, type TapePoint } from "$lib/simulate/tape";
 
@@ -47,11 +54,14 @@
   const MARGIN = 100;
   const DEMO_WINDOW_SECS = 300;
   const LIMIT_PERCENT = 98n;
+  const DEMO_ASSET_ID = 3;
   // Matches the Protect market poll. Slower than the 15 s app default so the keeper's payout shows within seconds.
   const POLL_MS = 5_000;
 
   const wallet = getWalletContext();
   const rpc = createSolanaRpc("/api/rpc");
+  // The keeper API is public and read-only. Local dev defaults to `wrangler dev`.
+  const keeperUrl = env.PUBLIC_KEEPER_URL ?? (import.meta.env.DEV ? "http://127.0.0.1:8787" : "");
 
   // Wall-clock seconds plus the measured offset to the chain clock, which can drift from wall time.
   let wall = $state(0);
@@ -64,7 +74,10 @@
   let cover = $state.raw<CoverSnapshot | "gone" | undefined>(undefined);
   let lastLive = $state.raw<CoverSnapshot | undefined>(undefined);
   let usdc = $state<bigint | undefined>(undefined);
-  let received = $state<bigint | undefined>(undefined);
+  // Set only from evidence (see settlement.ts); never from a failed read.
+  let outcome = $state<"paid" | "expired" | undefined>(undefined);
+  // A sent wick or claim whose result is not known yet. Mirrors the saved record in localStorage.
+  let pendingAction = $state<"wick" | "claim" | null>(null);
   let pending = $state.raw<PendingCoverPurchase | null>(null);
   let storageError = $state("");
   let pendingNote = $state("");
@@ -116,8 +129,8 @@
       tracked: record !== null,
       cover,
       wickSentAt: record?.wickSentAt ?? touch?.time,
-      payout: payoutUnits,
-      received,
+      outcome,
+      pendingAction: pendingAction ?? undefined,
     })
   );
   const busyNow = $derived(busy !== "");
@@ -184,7 +197,8 @@
     })
   );
 
-  // Load what this wallet saved: a pending purchase or a tracked demo cover. Switching wallet\n  // resets the screen state, which has no $derived form because the data lives in localStorage.
+  // Load what this wallet saved: a pending purchase or a tracked demo cover. Switching wallet
+  // resets the screen state, which has no $derived form because the data lives in localStorage.
   $effect(() => {
     const address = wallet.state.address;
     if (!address || address === owner) return;
@@ -193,11 +207,13 @@
     record = null;
     cover = undefined;
     lastLive = undefined;
-    received = undefined;
+    outcome = undefined;
+    pendingAction = null;
     storageError = "";
     try {
       pending = readPendingPurchase(localStorage, address) ?? null;
       record = readDemoRecord(localStorage, address) ?? null;
+      pendingAction = record ? savedAction(record) : null;
     } catch (error) {
       storageError = error instanceof Error ? error.message : "Saved data could not be read.";
       return;
@@ -230,17 +246,15 @@
         if (record?.nonce === tracked.nonce) {
           cover = snapshot;
           if (typeof snapshot === "object") lastLive = snapshot;
-          // Read the balance only after the account is seen closed: trigger moves the payout and
-          // closes the cover in one transaction, so this read already includes any payout.
-          const balance = await readUsdc(rpc, address);
-          usdc = balance;
-          if (snapshot === "gone" && received === undefined) {
-            const gained = balance - BigInt(tracked.baseline);
-            received = gained > 0n ? gained : 0n;
-          }
+          await reconcileSaved(tracked, snapshot);
+          if (snapshot === "gone" && outcome === undefined) await settle(tracked);
         }
-      } else {
+      }
+      // The balance is for display only; a failed read keeps the last value.
+      try {
         usdc = await readUsdc(rpc, address);
+      } catch {
+        // Retried on the next poll.
       }
     } catch {
       // A failed poll keeps the last good state; the next poll retries.
@@ -249,6 +263,75 @@
     }
   }
 
+  /**
+   * A closed cover is Paid or Expired only on evidence: the keeper's recorded outcome, or the
+   * owner's balance rising by the payout. Any failed read leaves the outcome unset, so the
+   * screen says it is checking and the next poll tries again.
+   */
+  async function settle(tracked: DemoRecord) {
+    const result = await settleClosedCover({
+      payout: BigInt(tracked.payout),
+      baseline: tracked.baseline === undefined ? undefined : BigInt(tracked.baseline),
+      readBalance: () => readUsdc(rpc, tracked.owner),
+      readKeeper: async () =>
+        keeperEvidence(await fetchKeeperData(tracked.owner, keeperUrl), tracked.cover),
+    });
+    if (result !== "checking" && record?.nonce === tracked.nonce) outcome = result;
+  }
+
+  function signatureReaders() {
+    return {
+      readStatus: async (signature: string) =>
+        (await rpc.getSignatureStatuses([solanaSignature(signature)]).send()).value[0] ?? null,
+      getBlockHeight: () => rpc.getBlockHeight({ commitment: "confirmed" }).send(),
+    };
+  }
+
+  /** Which sent action, if any, still has an unresolved record saved for this cover. */
+  function savedAction(tracked: DemoRecord): "wick" | "claim" | null {
+    for (const action of ["wick", "claim"] as const) {
+      try {
+        if (readPendingClaim(localStorage, tracked.owner, tracked.cover, action)) return action;
+      } catch {
+        // An unreadable record is treated as unresolved: fail closed.
+        return action;
+      }
+    }
+    return null;
+  }
+
+  /** Decides saved wick and claim records from the signature status and the cover account. */
+  async function reconcileSaved(tracked: DemoRecord, snapshot: CoverSnapshot | "gone") {
+    for (const action of ["wick", "claim"] as const) {
+      let saved;
+      try {
+        saved = readPendingClaim(localStorage, tracked.owner, tracked.cover, action);
+      } catch (error) {
+        actionError = error instanceof Error ? error.message : "A saved action could not be read.";
+        continue;
+      }
+      if (!saved) continue;
+      // The cover account is evidence too: a wick is recorded on it, and a claim closes it.
+      const effectVisible =
+        snapshot === "gone" || (action === "wick" && snapshot.wickSimulated);
+      const result = await reconcileCoverAction(localStorage, saved, signatureReaders(), effectVisible);
+      if (record?.nonce !== tracked.nonce) return;
+      if (result === "landed" && action === "wick") markWickSent(tracked);
+      if (result === "failed") actionError = `The last ${action} failed on chain. You can try again.`;
+      if (result === "expired") {
+        actionError = `The last ${action} was not included in a block. You can try again.`;
+      }
+    }
+    pendingAction = savedAction(tracked);
+  }
+
+  function markWickSent(tracked: DemoRecord) {
+    const current = record;
+    if (!current || current.nonce !== tracked.nonce || current.wickSentAt !== undefined) return;
+    const updated = { ...current, wickSentAt: now };
+    writeDemoRecord(localStorage, updated);
+    record = updated;
+  }
   async function resolvePending(purchase: PendingCoverPurchase) {
     if (busy === "checking") return false;
     busy = "checking";
@@ -261,13 +344,16 @@
       pending = null;
       pendingNote = "";
       if (result.kind === "confirmed") {
-        const baseline = await readUsdc(rpc, purchase.owner);
+        // The balance right after buying is only one piece of payout evidence. If it cannot be
+        // read, the record is saved without it and the balance is never used as evidence.
+        const baseline = await readUsdc(rpc, purchase.owner).catch(() => undefined);
         const saved = demoRecordFromPurchase(purchase, baseline);
         writeDemoRecord(localStorage, saved);
         record = saved;
         cover = undefined;
         lastLive = undefined;
-        received = undefined;
+        outcome = undefined;
+        pendingAction = null;
         await refresh();
       } else {
         buyError =
@@ -334,52 +420,72 @@
     }
   }
 
-  async function simulateWick() {
+  /** Wick and claim share one fail-closed path: the record is saved before the send. */
+  async function sendAction(action: "wick" | "claim") {
     const signer = wallet.signer;
     const tracked = record;
-    if (!signer || !tracked || !view.canSimulateWick || busyNow) return;
-    busy = "wick";
+    if (!signer || !tracked || busyNow || pendingAction) return;
+    if (action === "wick" ? !view.canSimulateWick : !view.canClaim) return;
+    busy = action;
     actionError = "";
+    let prepared: PreparedTransaction | undefined;
     try {
-      lastSignature = await sendInstructions(
-        rpc,
-        signer,
-        [buildWickInstruction(signer, tracked)],
-        "The wick could not be simulated."
-      );
-      const updated = { ...tracked, wickSentAt: now };
-      writeDemoRecord(localStorage, updated);
-      record = updated;
-      await refresh();
+      const result = await sendCoverAction({
+        storage: localStorage,
+        owner: tracked.owner,
+        cover: tracked.cover,
+        nonce: tracked.nonce,
+        action,
+        prepare: async () => {
+          if (action === "claim") {
+            // Only a nonce that derives this exact cover address is ever sent.
+            const check = await checkClaimNonce(tracked.owner, tracked.cover, tracked.nonce);
+            if (check.kind !== "ok") throw new Error("The saved cover details do not match.");
+          }
+          const instruction =
+            action === "wick"
+              ? buildWickInstruction(signer, tracked)
+              : await buildTriggerInstruction({
+                  caller: signer,
+                  owner: tracked.owner,
+                  cover: tracked.cover,
+                  vault: tracked.vault,
+                  assetId: DEMO_ASSET_ID,
+                  nonce: BigInt(tracked.nonce),
+                });
+          prepared = await prepareTransaction(
+            rpc,
+            signer,
+            [instruction],
+            describeProgramError,
+            action === "wick" ? "The wick could not be simulated." : "The claim could not be sent."
+          );
+          return prepared;
+        },
+        broadcast: async () => {
+          if (!prepared) throw new Error("The signed transaction is unavailable.");
+          lastSignature = prepared.signature;
+          await broadcast(rpc, prepared);
+        },
+        readers: signatureReaders(),
+      });
+      if (result === "landed" && action === "wick") markWickSent(tracked);
+      if (result === "blocked") {
+        actionError = `An earlier ${action} is still being checked. Nothing was sent.`;
+      }
     } catch (error) {
-      actionError = error instanceof Error ? error.message : "The wick could not be simulated.";
+      // If the transaction was sent, its record stays and blocks another send until it resolves.
+      actionError =
+        error instanceof Error ? error.message : `The ${action} could not be sent.`;
     } finally {
       busy = "";
+      pendingAction = savedAction(tracked);
     }
+    await refresh();
   }
 
-  async function claim() {
-    const signer = wallet.signer;
-    const tracked = record;
-    if (!signer || !tracked || !view.canClaim || busyNow) return;
-    busy = "claim";
-    actionError = "";
-    try {
-      lastSignature = await sendInstructions(
-        rpc,
-        signer,
-        [await buildClaimInstruction(signer, tracked)],
-        "The claim could not be sent."
-      );
-      await refresh();
-    } catch (error) {
-      actionError = error instanceof Error ? error.message : "The claim could not be sent.";
-      await refresh();
-    } finally {
-      busy = "";
-    }
-  }
-
+  const simulateWick = () => sendAction("wick");
+  const claim = () => sendAction("claim");
   function reset() {
     const address = wallet.state.address;
     if (!address || !view.canReset || busyNow) return;
@@ -388,7 +494,8 @@
     record = null;
     cover = undefined;
     lastLive = undefined;
-    received = undefined;
+    outcome = undefined;
+    pendingAction = null;
     buyError = "";
     actionError = "";
     lastSignature = "";
@@ -469,7 +576,7 @@
           {:else if view.phase === "expired"}
             Expired
           {:else if view.phase === "settling"}
-            Settling…
+            Checking the payout…
           {:else if view.phase === "buying"}
             Buying…
           {:else if view.phase === "loading"}
@@ -490,6 +597,11 @@
           The keeper triggers covers it sees touched. If it has not paid {CLAIM_AFTER_SECS} seconds
           after the wick, use Claim.
         </p>
+      {:else if view.phase === "settling"}
+        <p class="mt-3 text-xs text-muted" role="status">
+          The cover is closed. Checking whether the payout arrived; this updates by itself and never
+          settles on a failed read.
+        </p>
       {:else if view.phase === "paid"}
         <p class="mt-3 text-sm" role="status">
           Paid {money(payoutUnits)} aUSDC to your wallet. Reset the demo to run it again.
@@ -500,6 +612,17 @@
         </p>
       {/if}
 
+      {#if view.actionPending}
+        <p class="mt-3 text-sm text-muted" role="status">
+          Your {view.actionPending === "wick" ? "wick" : "claim"} was sent and its result is not known yet.
+          Another one cannot be sent, and the demo cannot be reset, until it is checked.
+        </p>
+        <div class="mt-3">
+          <Button variant="secondary" disabled={busyNow} onclick={() => void refresh()}>
+            Check transaction
+          </Button>
+        </div>
+      {/if}
       {#if pending && pending.asset === "DEMO-SOL"}
         {@const saved = pending}
         <p class="mt-3 text-sm text-muted" role="status">{pendingNote || "Purchase pending, checking…"}</p>

@@ -12,8 +12,11 @@ export type DemoRecord = {
   limit: string;
   payout: string;
   premium: string;
-  /** Owner aUSDC base units right after the purchase, to tell a payout from an expiry. */
-  baseline: string;
+  /**
+   * Owner aUSDC base units right after the purchase, as one piece of payout evidence. Absent when
+   * that balance could not be read, in which case the balance is never used as evidence.
+   */
+  baseline?: string;
   /** Unix seconds when this browser sent simulate_wick. */
   wickSentAt?: number;
 };
@@ -43,7 +46,7 @@ function isDemoRecord(value: unknown): value is DemoRecord {
     isUnits(record.limit) &&
     isUnits(record.payout) &&
     isUnits(record.premium) &&
-    isUnits(record.baseline) &&
+    (record.baseline === undefined || isUnits(record.baseline)) &&
     (record.wickSentAt === undefined ||
       (typeof record.wickSentAt === "number" && Number.isSafeInteger(record.wickSentAt)))
   );
@@ -73,10 +76,10 @@ export function clearDemoRecord(storage: Storage, owner: string) {
   storage.removeItem(key(owner));
 }
 
-/** Track a confirmed purchase; `baseline` is the owner's aUSDC right after buying. */
+/** Track a confirmed purchase; `baseline` is the owner's aUSDC right after buying, if it was read. */
 export function demoRecordFromPurchase(
   purchase: PendingCoverPurchase,
-  baseline: bigint
+  baseline: bigint | undefined
 ): DemoRecord {
   return {
     version: 1,
@@ -87,6 +90,6 @@ export function demoRecordFromPurchase(
     limit: purchase.limit,
     payout: purchase.payout,
     premium: purchase.premium,
-    baseline: baseline.toString(),
+    ...(baseline !== undefined && { baseline: baseline.toString() }),
   };
 }
