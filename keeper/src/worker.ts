@@ -1,7 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
-import { createKeyPairSignerFromBytes } from "@solana/kit";
+import { address, createKeyPairSignerFromBytes } from "@solana/kit";
 import { VolatilityStore } from "./volatility-store.js";
 import { deploymentFor, runTick, type FeedHealth } from "./loop.js";
+import { EventStore } from "./event-store.js";
+import { pollEvents } from "./poll-events.js";
 
 export interface Env {
   KEEPER: DurableObjectNamespace<KeeperLoop>;
@@ -15,6 +17,7 @@ export interface Env {
 
 export class KeeperLoop extends DurableObject<Env> {
   private volatility: VolatilityStore;
+  private index: EventStore;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     const interval = env.LOCAL_VOLATILITY_INTERVAL_SECONDS;
@@ -27,6 +30,16 @@ export class KeeperLoop extends DurableObject<Env> {
     )
       throw new Error("Invalid local volatility interval");
     this.volatility = new VolatilityStore(ctx.storage.sql, interval ? Number(interval) : 3600);
+    const deployment = deploymentFor(env.CLUSTER);
+    this.index = new EventStore(
+      ctx.storage,
+      Object.fromEntries(
+        deployment.assets.map((asset) => [
+          asset.asset,
+          deployment.vaults.find((vault) => vault.vaultId === (asset.assetId === 3 ? 1 : 0))!.vault,
+        ])
+      )
+    );
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS nonces (cover TEXT PRIMARY KEY, nonce TEXT NOT NULL)"
     );
@@ -40,6 +53,19 @@ export class KeeperLoop extends DurableObject<Env> {
         JSON.stringify({ event: "demo_disabled", reason: "missing_demo_authority_secret" })
       );
     return { started: true };
+  }
+
+  async covers(owner: string) {
+    return this.index.covers(owner);
+  }
+  async activity(vaultId: number, limit: number) {
+    const vault = deploymentFor(this.env.CLUSTER).vaults.find(
+      (vault) => vault.vaultId === vaultId
+    )!;
+    return this.index.activity(vault.vault, limit);
+  }
+  async stats() {
+    return this.index.stats();
   }
 
   async health() {
@@ -68,6 +94,15 @@ export class KeeperLoop extends DurableObject<Env> {
   async alarm() {
     await this.ctx.storage.setAlarm(Date.now() + 3000);
     await this.ctx.storage.put("lastTickTime", Date.now());
+    try {
+      await pollEvents(
+        this.env.SOLANA_RPC_URL,
+        deploymentFor(this.env.CLUSTER).program,
+        this.index
+      );
+    } catch {
+      console.warn(JSON.stringify({ event: "index_failed" }));
+    }
     try {
       const bytes: unknown = JSON.parse(this.env.KEEPER_SECRET_KEY);
       if (
@@ -122,7 +157,45 @@ function parseSecretKey(secret: string, errorMessage: string): Uint8Array {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const activity = /^\/vault\/([^/]+)\/activity$/.exec(path);
+    if (path === "/covers" || path === "/stats" || activity) {
+      const headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Cache-Control": "public, max-age=5",
+        "Content-Type": "application/json",
+      };
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
+      if (request.method !== "GET") return new Response(null, { status: 405, headers });
+      const owner = url.searchParams.get("owner");
+      const limit = url.searchParams.get("limit") ?? "50";
+      try {
+        if (path === "/covers") address(owner ?? "");
+        if (
+          activity &&
+          (!/^[01]$/.test(activity[1]!) || !/^\d+$/.test(limit) || Number(limit) > 100)
+        )
+          throw new Error("Invalid query");
+      } catch {
+        return new Response('{"error":"Invalid owner, vault or limit (0–100)"}', {
+          status: 400,
+          headers,
+        });
+      }
+      const stub = env.KEEPER.getByName(env.CLUSTER ?? "localnet");
+      const result =
+        path === "/covers"
+          ? await stub.covers(owner!)
+          : activity
+            ? await stub.activity(Number(activity[1]), Number(limit))
+            : await stub.stats();
+      return new Response(
+        JSON.stringify(result, (_, value) => (typeof value === "bigint" ? String(value) : value)),
+        { headers }
+      );
+    }
     if (request.method === "GET" && path === "/health")
       return Response.json(await env.KEEPER.getByName(env.CLUSTER ?? "localnet").health());
     if (request.method === "POST" && path === "/start") {

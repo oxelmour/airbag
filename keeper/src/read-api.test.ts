@@ -1,0 +1,28 @@
+import { expect, it, vi } from "vitest";
+vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
+import worker, { type Env } from "./worker.js";
+
+it("serves read routes with CORS, five-second caching and decimal token amounts", async () => {
+  const query = vi.fn(async () => ({ payouts: 10000000n }));
+  const env = {
+    KEEPER: { getByName: () => ({ stats: query, covers: query, activity: query }) },
+  } as unknown as Env;
+  const get = (path: string, method = "GET") =>
+    worker.fetch(new Request(`http://localhost${path}`, { method }), env);
+  const stats = await get("/stats");
+  expect(await stats.json()).toEqual({ payouts: "10000000" });
+  expect(stats.headers.get("access-control-allow-origin")).toBe("*");
+  expect(stats.headers.get("cache-control")).toBe("public, max-age=5");
+  expect((await get("/covers?owner=11111111111111111111111111111111")).status).toBe(200);
+  expect((await get("/vault/1/activity?limit=0")).status).toBe(200);
+  for (const path of [
+    "/covers",
+    "/covers?owner=bad",
+    "/vault/2/activity",
+    "/vault/0/activity?limit=-1",
+    "/vault/0/activity?limit=1.5",
+    "/vault/0/activity?limit=101",
+  ])
+    expect((await get(path)).status).toBe(400);
+  expect((await get("/stats", "OPTIONS")).status).toBe(204);
+});
