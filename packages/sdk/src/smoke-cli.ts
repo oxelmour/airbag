@@ -55,7 +55,9 @@ async function loadSigner(path: string) {
 }
 
 async function main() {
-  const rpcUrl = process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899";
+  const rpcUrl = process.env.SOLANA_RPC_URL;
+  assert(rpcUrl, "Run pnpm smoke to start an isolated Surfpool");
+  assert(new URL(rpcUrl).port !== "8899", "Time travel on shared port 8899 is forbidden");
   assert(["localhost", "127.0.0.1", "[::1]"].includes(new URL(rpcUrl).hostname));
   const rpc = createSolanaRpc(rpcUrl);
   validateCluster("localnet", await rpc.getGenesisHash().send());
