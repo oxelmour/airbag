@@ -183,6 +183,55 @@ function parseOracle(
   };
 }
 
+function parseConfig(configAccount: RpcAccount | null | undefined) {
+  const c = getConfigDecoder().decode(
+    bytes(configAccount, AIRBAG_PROGRAM_ADDRESS, CONFIG_DISCRIMINATOR, getConfigDecoder().fixedSize)
+  );
+  if (
+    c.premiumMarginBps < 1_000 ||
+    c.premiumMarginBps > 5_000 ||
+    c.exposureCapBps < 1_000 ||
+    c.exposureCapBps > 5_000
+  )
+    throw new Error("Invalid parameters");
+  return c;
+}
+
+function parseAsset(
+  assetAccount: RpcAccount | null | undefined,
+  market: Market,
+  vaultAddress: string,
+  tapeAddress: string
+) {
+  const definition = MARKETS[market];
+  const isDemo = market === "DEMO-SOL";
+  const a = getAssetDecoder().decode(
+    bytes(assetAccount, AIRBAG_PROGRAM_ADDRESS, ASSET_DISCRIMINATOR, getAssetDecoder().fixedSize)
+  );
+  if (
+    a.assetId !== definition.id ||
+    a.kind !== (isDemo ? 1 : 0) ||
+    a.vault !== vaultAddress ||
+    a.tape !== tapeAddress ||
+    a.volatilityBps < 4_000 ||
+    a.volatilityBps > 20_000
+  )
+    throw new Error("Invalid asset");
+  return a;
+}
+
+function parseDemoPrice(account: RpcAccount | null) {
+  const data = bytes(account, AIRBAG_PROGRAM_ADDRESS, PRICE_TAPE_DISCRIMINATOR, 18 + 2_048 * 16);
+  const tape = getPriceTapeDecoder().decode(data);
+  if (tape.assetId !== 3 || tape.count === 0 || tape.count > 2_048 || tape.head >= 2_048)
+    throw new Error("Invalid demo tape");
+  const offset = 18 + ((tape.head + 2_047) % 2_048) * 16;
+  const view = new DataView(data.buffer);
+  const value = view.getBigUint64(offset, true);
+  if (data[offset + 12] !== 2 || value === 0n) throw new Error("Invalid demo price");
+  return { source: "Demo tape" as const, value, publishTime: view.getUint32(offset + 8, true) };
+}
+
 export async function readMarket(
   market: Market,
   fetcher: typeof fetch = fetch,
@@ -201,39 +250,8 @@ export async function readMarket(
     fetcher,
     signal
   );
-  const config = optional(() => {
-    const c = getConfigDecoder().decode(
-      bytes(
-        configAccount,
-        AIRBAG_PROGRAM_ADDRESS,
-        CONFIG_DISCRIMINATOR,
-        getConfigDecoder().fixedSize
-      )
-    );
-    if (
-      c.premiumMarginBps < 1_000 ||
-      c.premiumMarginBps > 5_000 ||
-      c.exposureCapBps < 1_000 ||
-      c.exposureCapBps > 5_000
-    )
-      throw new Error("Invalid parameters");
-    return c;
-  });
-  const asset = optional(() => {
-    const a = getAssetDecoder().decode(
-      bytes(assetAccount, AIRBAG_PROGRAM_ADDRESS, ASSET_DISCRIMINATOR, getAssetDecoder().fixedSize)
-    );
-    if (
-      a.assetId !== definition.id ||
-      a.kind !== (isDemo ? 1 : 0) ||
-      a.vault !== vaultAddress ||
-      a.tape !== tapeAddress ||
-      a.volatilityBps < 4_000 ||
-      a.volatilityBps > 20_000
-    )
-      throw new Error("Invalid asset");
-    return a;
-  });
+  const config = optional(() => parseConfig(configAccount));
+  const asset = optional(() => parseAsset(assetAccount, market, vaultAddress, tapeAddress));
   const parameters: Parameters = {
     ...DEFAULT_PARAMETERS,
     ...(config
@@ -273,22 +291,7 @@ export async function readMarket(
   );
   const prices: OraclePrice[] = [];
   if (isDemo) {
-    const price = optional(() => {
-      const data = bytes(
-        values[0],
-        AIRBAG_PROGRAM_ADDRESS,
-        PRICE_TAPE_DISCRIMINATOR,
-        18 + 2_048 * 16
-      );
-      const tape = getPriceTapeDecoder().decode(data);
-      if (tape.assetId !== 3 || tape.count === 0 || tape.count > 2_048 || tape.head >= 2_048)
-        throw new Error("Invalid demo tape");
-      const offset = 18 + ((tape.head + 2_047) % 2_048) * 16;
-      const view = new DataView(data.buffer);
-      const value = view.getBigUint64(offset, true);
-      if (data[offset + 12] !== 2 || value === 0n) throw new Error("Invalid demo price");
-      return { source: "Demo tape" as const, value, publishTime: view.getUint32(offset + 8, true) };
-    });
+    const price = optional(() => parseDemoPrice(values[0]));
     if (price) prices.push(price);
   } else {
     const feedId =
@@ -361,6 +364,67 @@ export function freshPrice(
       (latest, p) => (!latest || p.publishTime > latest.publishTime ? p : latest),
       undefined
     );
+}
+
+/** Landing reads all feeds, asset volatility and config in one request. */
+export async function readLandingMarkets(fetcher: typeof fetch = fetch) {
+  const markets = Object.keys(MARKETS) as Market[];
+  const definitions = await Promise.all(
+    markets.map(async (market) => {
+      const id = MARKETS[market].id;
+      const [[asset], [vault], [tape]] = await Promise.all([
+        findAssetPda({ assetId: id }),
+        findVaultPda({ vaultId: market === "DEMO-SOL" ? 1 : 0 }),
+        findPriceTapePda({ assetId: id }),
+      ]);
+      return { market, asset, vault, tape };
+    })
+  );
+  const [configAddress] = await findConfigPda();
+  const feeds = markets
+    .filter((market) => market !== "DEMO-SOL")
+    .flatMap((market) => [MARKETS[market].pythAccount, MARKETS[market].chainlinkAccount]);
+  const values = await accounts(
+    [...feeds, ...definitions.map((d) => d.asset), configAddress, definitions[3].tape],
+    fetcher,
+    AbortSignal.timeout(8_000)
+  );
+  const config = optional(() => parseConfig(values[10]));
+  return Object.fromEntries(
+    definitions.map((definition, index) => {
+      const { market, vault, tape } = definition;
+      const asset = optional(() => parseAsset(values[6 + index], market, vault, tape));
+      const prices: OraclePrice[] = [];
+      if (market === "DEMO-SOL") {
+        const price = optional(() => parseDemoPrice(values[11]));
+        if (price) prices.push(price);
+      } else {
+        const definition = MARKETS[market];
+        const feedId = (definition.feedId.match(/../g) ?? []).map((v) => parseInt(v, 16));
+        const pyth = optional(() =>
+          parseOracle(values[index * 2], "Pyth", definition.pythOwner, feedId)
+        );
+        const chainlink = optional(() =>
+          parseOracle(values[index * 2 + 1], "Chainlink", CHAINLINK, [])
+        );
+        if (pyth) prices.push(pyth);
+        if (chainlink) prices.push(chainlink);
+      }
+      return [
+        market,
+        {
+          prices,
+          volatilityOnChain: !!asset,
+          parameters: {
+            ...DEFAULT_PARAMETERS,
+            volBps: asset?.volatilityBps ?? DEFAULT_PARAMETERS.volBps,
+            marginBps: config?.premiumMarginBps ?? DEFAULT_PARAMETERS.marginBps,
+            minPremium: config?.minPremium ?? DEFAULT_PARAMETERS.minPremium,
+          },
+        },
+      ];
+    })
+  ) as Record<Market, Pick<MarketSnapshot, "prices" | "parameters" | "volatilityOnChain">>;
 }
 
 export function pollMarket(options: {

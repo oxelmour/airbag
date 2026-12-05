@@ -18,40 +18,6 @@ export const steps = [
     tag: "Paid on-chain",
   },
 ];
-export const markets = [
-  {
-    name: "SOL-PERP",
-    price: "$150.00",
-    limit: "$142.50",
-    premium: "3.40",
-    cap: "25,000",
-    demo: false,
-  },
-  {
-    name: "BTC-PERP",
-    price: "$97,400.00",
-    limit: "$92,530.00",
-    premium: "1.90",
-    cap: "25,000",
-    demo: false,
-  },
-  {
-    name: "ETH-PERP",
-    price: "$3,610.00",
-    limit: "$3,429.50",
-    premium: "2.80",
-    cap: "25,000",
-    demo: false,
-  },
-  {
-    name: "DEMO-SOL",
-    price: "$150.00",
-    limit: "$142.50",
-    premium: "6.00",
-    cap: "2,500",
-    demo: true,
-  },
-];
 export const rules = [
   ["payout", "Payout", "Locked in the vault when you buy"],
   ["oracles", "Oracles", "Pyth and Chainlink, owner and feed ID checked"],
