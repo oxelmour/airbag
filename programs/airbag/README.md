@@ -198,7 +198,11 @@ tests all consume `airbag::ID`. Do not hand-edit several copies of the ID.
 
 ## Local Surfpool fork
 
-Smoke time-travels the shared clock forward: run live oracle checks before smoke; if the clock gets ahead, reset with `surfnet_resetNetwork`, redeploy, and run `pnpm bootstrap`.
+`pnpm smoke` starts a throwaway Surfpool on ports 18999 (RPC) and 19000
+(WebSocket), deploys and bootstraps it, runs the time-travelling smoke flow, and
+stops its process on success or failure. Those ports must be free. It never uses
+the shared fork on 8899. Agents must never time-travel port 8899: that makes live
+oracle prices stale until the shared network is reset.
 
 From the repository root, run `./scripts/surfpool-up.sh`. It builds the `--arch
 v3` program, starts Surfpool in the background on `http://127.0.0.1:8899`, funds
