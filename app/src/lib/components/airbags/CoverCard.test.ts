@@ -2,6 +2,7 @@ import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import CoverCard from "./CoverCard.svelte";
 import type { Cover } from "./data";
+import { checkPosition } from "./position-check";
 
 const base: Cover = {
   address: "6NTsnjhGv15v73ZmFnCEFNd763nszNEHMgGraycbh3kM",
@@ -47,6 +48,23 @@ describe("cover card meter", () => {
         cover: base,
         now: 940,
         positionCheck: { kind: "unavailable", href: "/app/protect" },
+      },
+    }).body;
+    expect(body).toContain("Position check unavailable");
+    expect(body).not.toContain("Re-cover");
+    expect(body).not.toContain("Liquidation price moved past");
+  });
+  it("shows unavailable when the linked position is missing, without a false warning or Re-cover action", () => {
+    const check = checkPosition(
+      { wallet: base.owner, venue: "pacifica", asset: base.asset, side: base.side },
+      base.limit,
+      { positions: [], errors: [] }
+    );
+    const body = render(CoverCard, {
+      props: {
+        cover: base,
+        now: 940,
+        positionCheck: { ...check, href: "/app/protect" },
       },
     }).body;
     expect(body).toContain("Position check unavailable");

@@ -100,7 +100,7 @@
       <Alert.Description>The exchange could liquidate this position before your Airbag triggers. Your existing cover stays unchanged.</Alert.Description>
       <Button href={positionCheck.href} variant="outline">Re-cover</Button>
     </Alert.Root>
-  {:else if showsMeter && positionCheck?.kind === "unavailable"}
+  {:else if showsMeter && (positionCheck?.kind === "unavailable" || positionCheck?.kind === "missing")}
     <p class="text-sm text-muted" role="status">Position check unavailable</p>
   {/if}
 
