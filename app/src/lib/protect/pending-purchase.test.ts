@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { readPositionLink } from "./position-link";
 import {
   clearPendingPurchase,
   reconcilePendingPurchase,
@@ -33,6 +34,35 @@ function storage() {
 }
 
 describe("pending cover purchase", () => {
+  it("preserves the imported wallet link after confirmation and clearing the pending purchase", async () => {
+    const localStorage = storage();
+    const positionLink = {
+      wallet: "11111111111111111111111111111111",
+      venue: "pacifica",
+      asset: "SOL",
+      side: "long",
+    } as const;
+    const purchase = { ...pending, positionLink };
+    await submitPurchaseOnce(
+      localStorage,
+      pending.owner,
+      async () => purchase,
+      async () => {}
+    );
+    expect(JSON.parse(localStorage.getItem("airbag:pending-cover:wallet")!).positionLink).toEqual(
+      positionLink
+    );
+    expect(readPositionLink(localStorage, pending.owner, pending.cover)).toEqual(positionLink);
+    const result = await reconcilePendingPurchase(localStorage, purchase, {
+      readCover: async () => ({}),
+      readStatus: async () => null,
+      getBlockHeight: async () => 400n,
+    });
+    expect(result.kind).toBe("confirmed");
+    expect(localStorage.getItem("airbag:pending-cover:wallet")).toBeNull();
+    expect(readPositionLink(localStorage, pending.owner, pending.cover)).toEqual(positionLink);
+    expect(readPositionLink(localStorage, "another-owner", pending.cover)).toBeUndefined();
+  });
   it("keeps a submitted purchase blocked when status lookup fails", async () => {
     const localStorage = storage();
     const send = vi.fn(async () => {

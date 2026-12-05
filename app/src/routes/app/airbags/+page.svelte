@@ -43,6 +43,8 @@
   import { duration } from "$lib/components/airbags/format";
   import { groupCovers } from "$lib/components/airbags/model";
   import { startPolling } from "$lib/components/airbags/poll";
+  import { checkPosition } from "$lib/components/airbags/position-check";
+  import { readPositionLink, reCoverHref } from "$lib/protect/position-link";
   import { readCoverNonce } from "$lib/protect/pending-purchase";
   import { formatBaseUnits } from "$lib/solana/balances";
   import { getWalletContext } from "$lib/solana/wallet-context";
@@ -68,12 +70,42 @@
   let loadError = $state("");
   let claimModes = $state.raw<Record<string, ClaimMode>>({});
   let claimErrors = $state.raw<Record<string, string>>({});
+  let positionChecks = $state.raw<Record<string, { kind: string; href: string }>>({});
 
   // Countdowns follow the chain clock read with each poll, not this device's clock.
   const now = $derived(chain ? chain.unix + Math.floor((clock - chain.readAt) / 1_000) : 0);
   const groups = $derived(groupCovers(covers));
   const summary = $derived(summarize(covers, now));
   const open = $derived([...groups.claimable, ...groups.active, ...groups.pending]);
+  const openAddresses = $derived(open.map((cover) => cover.address).sort().join(","));
+  $effect(() => {
+    const owner = wallet.state.address;
+    const addresses = openAddresses;
+    positionChecks = {};
+    if (!owner || !addresses) return;
+    let stopped = false;
+    const stop = untrack(() => startPolling(async () => {
+      const linked = untrack(() => open).flatMap((cover) => {
+        const link = readPositionLink(localStorage, owner, cover.address);
+        return link && link.asset === cover.asset && link.side === cover.side ? [{ cover, link }] : [];
+      });
+      const responses = new Map<string, unknown>();
+      await Promise.all([...new Set(linked.map(({ link }) => link.wallet))].map(async (wallet) => {
+        try {
+          const response = await fetch(`/api/positions?wallet=${encodeURIComponent(wallet)}`, { signal: AbortSignal.timeout(10_000) });
+          responses.set(wallet, response.ok ? await response.json() : null);
+        } catch {
+          responses.set(wallet, null);
+        }
+      }));
+      if (stopped) return;
+      positionChecks = Object.fromEntries(linked.map(({ cover, link }) => [cover.address, {
+        kind: checkPosition(link, cover.limit, responses.get(link.wallet)).kind,
+        href: reCoverHref(link),
+      }]));
+    }, 60_000, document));
+    return () => { stopped = true; stop(); };
+  });
   const allocations = $derived.by(() => {
     const payouts = new Map<string, bigint>();
     for (const cover of open) payouts.set(cover.asset, (payouts.get(cover.asset) ?? 0n) + cover.payout);
@@ -384,6 +416,7 @@
         <h2 class="text-xl font-bold">Ready to claim</h2>
         {#each groups.claimable as cover (cover.address)}
           <CoverCard
+            positionCheck={positionChecks[cover.address]}
             {cover}
             {now}
             claimMode={claimModes[cover.address] ?? "keeper"}
@@ -398,7 +431,7 @@
       <section class="flex flex-col gap-4" aria-label="Active covers">
         <h2 class="text-xl font-bold">Active</h2>
         {#each groups.active as cover (cover.address)}
-          <CoverCard {cover} {now} />
+          <CoverCard {cover} {now} positionCheck={positionChecks[cover.address]} />
         {/each}
       </section>
     {/if}
@@ -407,7 +440,7 @@
       <section class="flex flex-col gap-4" aria-label="Pending covers">
         <h2 class="text-xl font-bold">Pending</h2>
         {#each groups.pending as cover (cover.address)}
-          <CoverCard {cover} {now} />
+          <CoverCard {cover} {now} positionCheck={positionChecks[cover.address]} />
         {/each}
       </section>
     {/if}

@@ -48,6 +48,8 @@
   import * as Alert from "$lib/components/ui/alert";
   import * as Select from "$lib/components/ui/select";
   import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "$lib/components/ui/table";
+  import { isPositionsResponse } from "$lib/protect/positions";
+  import { isPositionLink } from "$lib/protect/position-link";
   import PriceChart from "$lib/protect/PriceChart.svelte";
   import { mapBuyCoverRejection } from "$lib/protect/buy-cover";
   import {
@@ -169,48 +171,6 @@
     }
   }
 
-  function isPosition(value: unknown): value is Position {
-    if (typeof value !== "object" || value === null) return false;
-    const item = value as Record<string, unknown>;
-    return (
-      (item.venue === "jupiter" || item.venue === "pacifica" || item.venue === "phoenix") &&
-      typeof item.asset === "string" &&
-      (item.side === "long" || item.side === "short") &&
-      typeof item.size === "number" &&
-      Number.isFinite(item.size) &&
-      typeof item.entry === "number" &&
-      Number.isFinite(item.entry) &&
-      (item.margin === null || (typeof item.margin === "number" && Number.isFinite(item.margin))) &&
-      typeof item.liqPrice === "number" &&
-      Number.isFinite(item.liqPrice) &&
-      (item.marginMode === "cross" || item.marginMode === "isolated") &&
-      typeof item.liqPriceSource === "string" &&
-      typeof item.covered === "boolean"
-    );
-  }
-
-  function isVenueError(value: unknown): value is { venue: Venue; error: string } {
-    if (typeof value !== "object" || value === null) return false;
-    const item = value as Record<string, unknown>;
-    return (
-      (item.venue === "jupiter" || item.venue === "pacifica" || item.venue === "phoenix") &&
-      typeof item.error === "string"
-    );
-  }
-
-  function isPositionsResponse(
-    value: unknown
-  ): value is { positions: Position[]; errors: { venue: Venue; error: string }[] } {
-    if (typeof value !== "object" || value === null) return false;
-    const result = value as Record<string, unknown>;
-    return (
-      Array.isArray(result.positions) &&
-      result.positions.every(isPosition) &&
-      Array.isArray(result.errors) &&
-      result.errors.every(isVenueError)
-    );
-  }
-
   function canSelectPosition(imported: Position) {
     return (
       imported.covered &&
@@ -220,8 +180,8 @@
     );
   }
 
-  async function importWallet(event: SubmitEvent) {
-    event.preventDefault();
+  async function importWallet(event?: SubmitEvent) {
+    event?.preventDefault();
     importError = "";
     walletError = "";
     importedPositions = [];
@@ -314,6 +274,17 @@
   });
 
   onMount(() => {
+    const params = new URLSearchParams(location.search);
+    const link = Object.fromEntries(params);
+    if (isPositionLink(link)) {
+      entryMode = "import";
+      walletInput = link.wallet;
+      void importWallet().then(() => {
+        const match = importedPositions.find((item) => item.venue === link.venue && item.asset === link.asset && item.side === link.side);
+        if (match && !venueErrors.some((error) => error.venue === link.venue)) selectPosition(match);
+        else importError ||= "The linked position is unavailable. Select a position or enter it manually.";
+      });
+    }
     now = Math.floor(Date.now() / 1_000);
     const timer = setInterval(() => (now = Math.floor(Date.now() / 1_000)), 1_000);
     return () => clearInterval(timer);
@@ -455,6 +426,7 @@
     ) {
       return;
     }
+    const positionLink = selectedPosition && completedLookupWallet ? { wallet: completedLookupWallet, venue: selectedPosition.venue, asset: selectedPosition.asset, side: selectedPosition.side } : undefined;
     const purchaseMarket = asset;
     const purchaseIsDemo = isDemo;
     const purchaseSide = side;
@@ -555,6 +527,7 @@
           signed = await signTransactionMessageWithSigners(message);
           return {
             version: 1,
+            positionLink,
             owner: signer.address,
             cover,
             vault: purchase.vaultAddress,

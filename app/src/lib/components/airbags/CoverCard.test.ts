@@ -27,6 +27,32 @@ const base: Cover = {
 const html = (cover: Cover) => render(CoverCard, { props: { cover, now: 940 } }).body;
 
 describe("cover card meter", () => {
+  it("offers Re-cover only on a warning and retains the existing cover limit", () => {
+    const body = render(CoverCard, {
+      props: {
+        cover: base,
+        now: 940,
+        positionCheck: { kind: "warning", href: "/app/protect?wallet=test" },
+      },
+    }).body;
+    expect(body).toContain("Liquidation price moved past");
+    expect(body).toContain("Re-cover");
+    expect(body).toContain("/app/protect?wallet=test");
+    expect(body).toContain("existing cover stays unchanged");
+    expect(base.limit).toBe(5_065_000_000n);
+  });
+  it("shows unavailable without a false warning or Re-cover action", () => {
+    const body = render(CoverCard, {
+      props: {
+        cover: base,
+        now: 940,
+        positionCheck: { kind: "unavailable", href: "/app/protect" },
+      },
+    }).body;
+    expect(body).toContain("Position check unavailable");
+    expect(body).not.toContain("Re-cover");
+    expect(body).not.toContain("Liquidation price moved past");
+  });
   it("shows the distance meter on a pending cover, marked as not active yet", () => {
     const body = html({ ...base, state: "pending" });
     expect(body).toContain('role="meter"');

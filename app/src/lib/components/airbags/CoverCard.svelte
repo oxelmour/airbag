@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatBaseUnits } from "$lib/solana/balances";
+  import * as Alert from "$lib/components/ui/alert";
   import { Button } from "$lib/components/ui/button";
   import { Card } from "$lib/components/ui/card";
   import { Chip } from "$lib/components/ui/chip";
@@ -17,6 +18,7 @@
 
   type Props = {
     cover: Cover;
+    positionCheck?: { kind: string; href: string };
     /** Chain unix time in seconds. */
     now: number;
     claimMode?: ClaimMode;
@@ -24,7 +26,7 @@
     onClaim?: () => void;
   };
 
-  let { cover, now, claimMode = "keeper", claimError = "", onClaim }: Props = $props();
+  let { cover, positionCheck, now, claimMode = "keeper", claimError = "", onClaim }: Props = $props();
 
   const statusVariants = {
     claimable: "gold",
@@ -90,6 +92,16 @@
     {:else}
       <p class="text-sm text-muted">No recent price on the tape, so the distance meter is paused.</p>
     {/if}
+  {/if}
+
+  {#if showsMeter && positionCheck?.kind === "warning"}
+    <Alert.Root variant="destructive">
+      <Alert.Title>Liquidation price moved past your Airbag limit</Alert.Title>
+      <Alert.Description>The exchange could liquidate this position before your Airbag triggers. Your existing cover stays unchanged.</Alert.Description>
+      <Button href={positionCheck.href} variant="outline">Re-cover</Button>
+    </Alert.Root>
+  {:else if showsMeter && positionCheck?.kind === "unavailable"}
+    <p class="text-sm text-muted" role="status">Position check unavailable</p>
   {/if}
 
   <dl class="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
